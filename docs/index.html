@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="단식 광대">
+<title>단식 광대 LCD</title>
+<meta name="claude:search" content="옛날 LCD 게임워치처럼 생긴 화면(세그먼트가 서서히 켜지고 꺼지며 반사판 질감이 있는)에서, 둥근 사각형 테두리 안에 앉아 있는 사람이 시간이 지날수록 여위고 흑표범이 점점 다가오는 실시간 화면. 7세그먼트 숫자로 경과 일수와 시간이 표시되고, 배고픔 막대와 깜빡이는 하트 심박 표시가 있다. 화면을 길게 누르면 비율, 테두리, 기간, 단계 미리보기를 고르는 터치 메뉴가 열린다. 태블릿 전시용 키오스크 화면.">
+<style>
+:root{color-scheme:dark;--ink:#f1f1ec;--line:#555}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#0d0d0d;color:var(--ink);font:17px/1.5 system-ui,sans-serif;overflow:hidden;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas{position:fixed;top:0;left:0;right:0;bottom:0;width:100vw;height:100vh;height:100dvh;object-fit:contain;touch-action:none}
+#hint{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);padding:10px 18px;border-radius:999px;
+  background:rgba(0,0,0,.65);font-size:15px;transition:opacity .6s;pointer-events:none}
+#badge{position:fixed;top:12px;right:12px;padding:4px 12px;border-radius:999px;background:#c62828;color:#fff;font-size:14px;pointer-events:none}
+#press{position:fixed;width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;pointer-events:none;
+  background:conic-gradient(#fff var(--p,0%),transparent 0);opacity:.55;-webkit-mask:radial-gradient(transparent 52%,#000 54%);mask:radial-gradient(transparent 52%,#000 54%)}
+#menu{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(10,10,10,.78);display:grid;place-items:center;padding:16px;overflow:auto}
+#menu[hidden],#press[hidden],#badge[hidden]{display:none}
+.panel{width:min(640px,100%);background:#1b1b1b;border:1px solid #333;border-radius:16px;padding:20px;display:grid;gap:18px}
+.panel h2{margin:0;font-size:20px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.row>span{width:100%;font-size:14px;opacity:.7}
+button{font:inherit;min-height:56px;padding:0 20px;border-radius:10px;border:1px solid var(--line);background:#262626;color:inherit;cursor:pointer;touch-action:manipulation}
+button[aria-pressed=true]{background:var(--ink);color:#111}
+#close{background:var(--ink);color:#111;width:100%}
+input{font:17px inherit;min-height:56px;color:inherit;background:#262626;border:1px solid var(--line);border-radius:10px;padding:0 10px;-webkit-user-select:text;user-select:text}
+input[type=range]{width:100%;border:0;padding:0;background:none}
+label{display:grid;gap:4px;flex:1 1 220px;font-size:14px}
+#info{font-variant-numeric:tabular-nums;font-size:14px;opacity:.75}
+:focus-visible{outline:3px solid #e53935;outline-offset:2px}
+</style>
+</head>
+<body>
+<canvas id="cv" width="1920" height="1080" aria-label="단식 광대 LCD 화면"></canvas>
+<div id="hint">화면을 길게 누르면 메뉴</div>
+<div id="badge" hidden>미리보기 중</div>
+<div id="press" hidden></div>
+<div id="menu" hidden role="dialog" aria-modal="true" aria-labelledby="mt">
+ <div class="panel">
+  <h2 id="mt">설정</h2>
+  <p id="nostore" hidden style="margin:0;color:#ff8a80;font-size:14px">이 방식으로 연 화면은 설정이 저장되지 않습니다. 다시 열면 파일 안의 기본 시작·종료 시각(CONFIG)으로 돌아갑니다.</p>
+  <div class="row"><span>화면 비율</span>
+    <button id="wide" aria-pressed="true">16:9</button>
+    <button id="square" aria-pressed="false">1:1</button>
+    <button id="frame" aria-pressed="true">테두리</button>
+  </div>
+  <div class="row"><span>진행</span>
+    <button id="live" aria-pressed="true">실시간</button>
+    <button id="prev">← 이전 단계</button>
+    <button id="next">다음 단계 →</button>
+    <input id="prog" type="range" min="0" max="1" step="0.001" value="0" aria-label="진행률">
+    <span id="info"></span>
+  </div>
+  <div class="row"><span>기간</span>
+    <label>시작 <input id="start" type="datetime-local" step="1"></label>
+    <label>종료 <input id="end" type="datetime-local" step="1"></label>
+    <button id="reset">시작을 지금으로</button>
+  </div>
+  <div class="row"><span>화면</span>
+    <button id="fs">전체 화면</button>
+  </div>
+  <button id="close">닫기</button>
+ </div>
+</div>
+<script>
+{
+// ---- Godot 씬과 같은 값 ----
+const S = {
+  bg: '#c2c7ba', ink: 'rgb(33,36,41)', ghostA: 0.06, shadowA: 0.12, shadow: [4, 5],
+  dayDigits: 3, hunger: [0, 1], bpm: [72, 40], beatOn: 0.3, bpmDigits: 3,
+  rise: 0.08, fall: 0.22,                      // 세그먼트 반응 시간(초)
+  grain: 0.035, blotch: 0.03, vignette: 0.12,  // 반사판 질감
+};
+
+// ---- 반응 속도: 세그먼트마다 밝기(0~1)를 목표값 쪽으로 서서히 ----
+const lv = new Map();
+let DT = 0;
+function level(key, on) {
+  const target = on ? 1 : 0;
+  let l = lv.has(key) ? lv.get(key) : target;
+  if (l !== target) {
+    const t = target > l ? S.rise : S.fall;
+    l = t <= 0 ? target : l + (target - l) * (1 - Math.exp(-DT * 3 / t));
+    if (Math.abs(l - target) < 0.002) l = target;
+  }
+  lv.set(key, l);
+  return l;
+}
+const inkA = l => `rgba(33,36,41,${S.ghostA + (1 - S.ghostA) * l})`;
+const shA = l => `rgba(33,36,41,${S.shadowA * l})`;
+
+// ---- 반사판 질감: 한 번만 그려 두는 바탕 ----
+function reflector(W, H) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'), img = x.createImageData(W, H), d = img.data;
+  const hash = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const vn = (px, py) => { const i = Math.floor(px), j = Math.floor(py), f = px - i, g2 = py - j, u = f * f * (3 - 2 * f), w = g2 * g2 * (3 - 2 * g2);
+    const a = hash(i, j), b = hash(i + 1, j), cc = hash(i, j + 1), e = hash(i + 1, j + 1);
+    return (a + (b - a) * u) + ((cc + (e - cc) * u) - (a + (b - a) * u)) * w; };
+  const base = [0.76, 0.78, 0.73];
+  for (let y = 0; y < H; y++) for (let X = 0; X < W; X++) {
+    const gr = hash(Math.floor(X / 1.5), Math.floor(y / 1.5)) - 0.5;
+    const bl = vn(X / 260, y / 260) * 0.6 + vn(X / 90, y / 90) * 0.4 - 0.5;
+    const dx = X / W - 0.5, dy = (y / H - 0.5) * H / W, r = Math.hypot(dx, dy) * 1.4;
+    const sm = Math.min(Math.max((r - 0.25) / 0.5, 0), 1), v = 1 - S.vignette * sm * sm * (3 - 2 * sm);
+    const k = (y * W + X) * 4;
+    for (let ch = 0; ch < 3; ch++) d[k + ch] = Math.max(0, Math.min(255, (base[ch] * v + gr * S.grain + bl * S.blotch) * 255));
+    d[k + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  return c;
+}
+// ---- 화면 비율별 배치 ----
+// scene: 광대·흑표범 묶음을 16:9 배치에서 옮기는 변환. 묶음 중심(1040,674)을 to로, k배
+const LAYOUTS = {
+  wide: { w: 1920, h: 1080, day: [960, 110], time: [960, 240], bar: [80, 80], heart: [1560, 110], bpm: [1735, 110],
+          scene: { from: [1040, 674], to: [960, 690], k: 0.9 }, frame: [490, 318, 940, 744, 32] },
+  square: { w: 1080, h: 1080, day: [540, 110], time: [540, 240], bar: [60, 320], heart: [800, 348], bpm: [945, 348],
+          scene: { from: [1040, 674], to: [540, 729], k: 0.815 }, frame: [115, 394, 850, 670, 32] },
+};
+// 그림 영역 테두리: [x, y, 폭, 높이, 모서리 반경], 항상 켜진 세그먼트로 그림
+const FRAME_W = 6;
+const BGS = {};
+let LY = LAYOUTS.wide;
+const sceneXY = (x, y) => [(x - LY.scene.from[0]) * LY.scene.k + LY.scene.to[0], (y - LY.scene.from[1]) * LY.scene.k + LY.scene.to[1]];
+const SEG = { aspect: 0.55, thick: 0.095, gap: 0.012, slant: 0.06, spacing: 0.14 };
+const MAP = {'0':0b1111110,'1':0b0110000,'2':0b1101101,'3':0b1111001,'4':0b0110011,'5':0b1011011,
+  '6':0b1011111,'7':0b1110000,'8':0b1111111,'9':0b1111011,'-':0b0000001,' ':0,'_':0,'A':0b1110111,'D':0b0111101,'Y':0b0111011};
+
+// 세그먼트 그림: [파일, x, y, scale, 켜지는 단계 목록]
+const CLOWN = { stages: 5, segs: [
+  ['art/clown_temp.png', 960, 780, 0.5, [0]], ['art/clown_temp.png', 960, 780, 0.5, [1]],
+  ['art/clown_temp2.png', 960, 780, 0.5, [2]], ['art/clown_temp2.png', 960, 780, 0.5, [3]],
+  ['art/clown_temp2.png', 960, 780, 0.5, [4]] ] };
+const PANTHER = { stages: 3, segs: [
+  ['art/panther_far.png', 1486, 540, 0.869, [0]], ['art/panther_mid.png', 1329, 619, 0.869, [1]],
+  ['art/panther_leap.png', 795, 570, 0.869, [2]] ] };
+const HEART = ['art/heart.svg', 1560, 110, 0.4];
+
+const cv = document.getElementById('cv'), g = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+
+// ---- 그림을 잉크색 실루엣으로 바꿔 캐시 (켜짐/꺼짐/그림자) ----
+const cache = {};
+function tint(img, color, alpha) {
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth || 200; c.height = img.naturalHeight || 180;
+  const x = c.getContext('2d');
+  x.drawImage(img, 0, 0, c.width, c.height);
+  x.globalCompositeOperation = 'source-in';
+  x.globalAlpha = alpha; x.fillStyle = color; x.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+function load(src) {
+  return new Promise(res => {
+    const im = new Image();
+    im.onload = () => { cache[src] = { on: tint(im, S.ink, 1), ghost: tint(im, S.ink, S.ghostA), shadow: tint(im, S.ink, S.shadowA) }; res(); };
+    im.onerror = () => res();
+    im.src = src;
+  });
+}
+function drawSeg(key, [src, x, y, sc], lit, inScene) {
+  const t = cache[src]; if (!t) return;
+  if (inScene) { [x, y] = sceneXY(x, y); sc *= LY.scene.k; }
+  const L = level(key, lit);
+  const w = t.on.width * sc, h = t.on.height * sc, l = x - w / 2, tp = y - h / 2;
+  if (L > 0) { g.globalAlpha = L; g.drawImage(t.shadow, l + S.shadow[0], tp + S.shadow[1], w, h); }
+  g.globalAlpha = 1; g.drawImage(t.ghost, l, tp, w, h);
+  // 고스트 위에 켜진 잉크를 밝기만큼 덧그림 (합성 결과가 고스트~잉크 사이)
+  if (L > 0) { g.globalAlpha = L; g.drawImage(t.on, l, tp, w, h); }
+  g.globalAlpha = 1;
+}
+function drawGroup(name, grp, p) {
+  const idx = Math.min(Math.floor(p * grp.stages), grp.stages - 1);
+  grp.segs.forEach((s, i) => drawSeg(name + i, s, s[4].includes(idx), true));
+}
+
+// ---- 7세그먼트 ----
+function textWidth(t, h) {
+  const w = h * SEG.aspect, sp = h * SEG.spacing; let tot = 0;
+  for (const ch of t) tot += (ch === ':' ? h * SEG.thick : ch === ' ' ? w / 2 : w) + sp;
+  return Math.max(tot - sp, 0);
+}
+function seven(id, t, cx, cy, h) {
+  t = t.toUpperCase();
+  const w = h * SEG.aspect, sp = h * SEG.spacing, th = h * SEG.thick;
+  // 세그먼트별 밝기를 먼저 계산
+  const L = [...t].map((ch, i) => {
+    const bits = ch === ':' ? 0b1000000 : (MAP[ch] || 0);
+    return Array.from({length: 7}, (_, k) => level(`${id}:${i}:${k}`, (bits >> (6 - k)) & 1));
+  });
+  for (const pass of [0, 1]) {
+    const [dx, dy] = pass === 0 ? S.shadow : [0, 0];
+    let x = cx - textWidth(t, h) / 2 + dx; const y = cy - h / 2 + dy;
+    [...t].forEach((ch, i) => {
+      if (ch === ':') { const l = L[i][0]; if (pass === 1 || l > 0) colon(x, y, h, pass === 0 ? shA(l) : inkA(l)); x += th + sp; return; }
+      if (ch === ' ') { x += w / 2 + sp; return; }
+      digit(x, y, h, L[i], pass); x += w + sp;
+    });
+  }
+}
+function poly(pts, ox, oy, h, col) {
+  g.fillStyle = col; g.beginPath();
+  pts.forEach(([px, py], i) => { const X = ox + px + (h - py) * SEG.slant, Y = oy + py; i ? g.lineTo(X, Y) : g.moveTo(X, Y); });
+  g.closePath(); g.fill();
+}
+function colon(ox, oy, h, col) {
+  const t = h * SEG.thick;
+  for (const cy of [h * .3, h * .7]) poly([[0, cy - t/2], [t, cy - t/2], [t, cy + t/2], [0, cy + t/2]], ox, oy, h, col);
+}
+function digit(ox, oy, h, lev, pass) {
+  const w = h * SEG.aspect, t = h * SEG.thick, gp = h * SEG.gap, k = t / 2;
+  const L = k, R = w - k, T = k, M = h / 2, B = h - k;
+  const hs = (x0, x1, y) => [[x0, y], [x0 + k, y - k], [x1 - k, y - k], [x1, y], [x1 - k, y + k], [x0 + k, y + k]];
+  const vs = (x, y0, y1) => [[x, y0], [x + k, y0 + k], [x + k, y1 - k], [x, y1], [x - k, y1 - k], [x - k, y0 + k]];
+  const segs = [hs(L+gp, R-gp, T), vs(R, T+gp, M-gp), vs(R, M+gp, B-gp), hs(L+gp, R-gp, B), vs(L, M+gp, B-gp), vs(L, T+gp, M-gp), hs(L+gp, R-gp, M)];
+  segs.forEach((s, i) => {
+    const l = lev[i];
+    if (pass === 0) { if (l > 0) poly(s, ox, oy, h, shA(l)); }
+    else poly(s, ox, oy, h, inkA(l));
+  });
+}
+function drawFrame([x, y, w, h, r]) {
+  // roundRect는 옛 Safari에 없어서 직접 그림
+  const path = () => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  g.lineWidth = FRAME_W;
+  g.save(); g.translate(...S.shadow); path(); g.strokeStyle = shA(1); g.stroke(); g.restore();
+  path(); g.strokeStyle = S.ink; g.stroke();
+}
+function bar(x, y, v) {
+  const n = Math.round(v * 10), cw = 28, ch = 56, gap = 8;
+  const L = Array.from({length: 10}, (_, i) => level('bar' + i, i < n));
+  L.forEach((l, i) => { if (l > 0) { g.fillStyle = shA(l); g.fillRect(x + i * (cw + gap) + S.shadow[0], y + S.shadow[1], cw, ch); } });
+  L.forEach((l, i) => { g.fillStyle = inkA(l); g.fillRect(x + i * (cw + gap), y, cw, ch); });
+}
+
+// ---- 상태 ----
+const fmt = d => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+// 'YYYY-MM-DDTHH:MM(:SS)'를 이 기기의 현지 시각으로 읽음 (옛 Safari는 UTC로 읽는 문제가 있음)
+function parseLocal(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(v || '');
+  return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)).getTime() : Date.now();
+}
+// 기본값. 브라우저에 설정이 저장되지 않는 환경(파일 미리보기 등)에서는 이 값이 쓰임.
+// start를 비우면 처음 연 순간이 시작. 형식: 'YYYY-MM-DDTHH:MM:SS' (이 기기의 현지 시각)
+const CONFIG = { start: '', end: '2027-01-31T18:00:00', layout: 'wide', frame: true };
+let st = { live: true, prog: 0, start: CONFIG.start || null, end: CONFIG.end, layout: CONFIG.layout, frame: CONFIG.frame };
+let canStore = false;
+try { localStorage.setItem('fc-lcd-test', '1'); canStore = localStorage.getItem('fc-lcd-test') === '1'; } catch (e) {}
+try { Object.assign(st, JSON.parse(localStorage.getItem('fc-lcd') || '{}')); } catch (e) {}
+document.getElementById('nostore').hidden = canStore;
+if (!st.start) st.start = fmt(new Date());
+const save = () => { try { localStorage.setItem('fc-lcd', JSON.stringify(st)); } catch (e) {} };
+save();
+
+const cuts = [...new Set([0, 1, ...[CLOWN.stages, PANTHER.stages].reduce((acc, n) => acc.concat(Array.from({length: n - 1}, (_, i) => +((i + 1) / n).toFixed(4))), [])])].sort((a, b) => a - b);
+const points = cuts.slice(0, -1).map((c, i) => (c + cuts[i + 1]) / 2);
+
+function sync() {
+  LY = LAYOUTS[st.layout] || LAYOUTS.wide;
+  if (cv.width !== LY.w) { cv.width = LY.w; cv.height = LY.h; }
+  $('wide').setAttribute('aria-pressed', st.layout !== 'square');
+  $('square').setAttribute('aria-pressed', st.layout === 'square');
+  $('live').setAttribute('aria-pressed', st.live);
+  $('frame').setAttribute('aria-pressed', !!st.frame);
+  $('badge').hidden = st.live;
+  $('start').value = st.start; $('end').value = st.end;
+}
+function step(d) {
+  let i = points.findIndex(p => p > st.prog + 1e-6);
+  if (d < 0) { i = -1; points.forEach((p, k) => { if (p < st.prog - 1e-6) i = k; }); if (i < 0) i = 0; }
+  else if (i < 0) i = points.length - 1;
+  st.live = false; st.prog = points[i]; $('prog').value = st.prog; sync(); save();
+}
+$('prev').onclick = () => step(-1);
+$('next').onclick = () => step(1);
+$('wide').onclick = () => { st.layout = 'wide'; sync(); save(); };
+$('square').onclick = () => { st.layout = 'square'; sync(); save(); };
+$('frame').onclick = () => { st.frame = !st.frame; sync(); save(); };
+$('live').onclick = () => { st.live = !st.live; sync(); save(); };
+$('prog').oninput = e => { st.live = false; st.prog = +e.target.value; sync(); save(); };
+$('start').onchange = e => { st.start = e.target.value; save(); };
+$('end').onchange = e => { st.end = e.target.value; save(); };
+$('reset').onclick = () => { st.start = fmt(new Date()); sync(); save(); };
+// ---- 메뉴: 화면을 1.2초 길게 누르면 열림 (관람객의 짧은 터치로는 안 열리게) ----
+const menu = $('menu'), press = $('press'), HOLD = 1200;
+let holdT = 0, holdAt = null, holdRaf = 0;
+function openMenu() { menu.hidden = false; $('close').focus(); }
+function closeMenu() { menu.hidden = true; }
+function cancelHold() { holdAt = null; press.hidden = true; cancelAnimationFrame(holdRaf); }
+function holdTick() {
+  if (holdAt === null) return;
+  const k = (performance.now() - holdT) / HOLD;
+  press.style.setProperty('--p', Math.min(k, 1) * 100 + '%');
+  if (k >= 1) { cancelHold(); openMenu(); return; }
+  holdRaf = requestAnimationFrame(holdTick);
+}
+function holdStart(x, y) {
+  holdAt = [x, y]; holdT = performance.now();
+  press.style.left = x + 'px'; press.style.top = y + 'px';
+  setTimeout(() => { if (holdAt) press.hidden = false; }, 250);
+  holdTick();
+}
+function holdMove(x, y) { if (holdAt && Math.hypot(x - holdAt[0], y - holdAt[1]) > 20) cancelHold(); }
+if (window.PointerEvent) {
+  cv.addEventListener('pointerdown', e => holdStart(e.clientX, e.clientY));
+  cv.addEventListener('pointermove', e => holdMove(e.clientX, e.clientY));
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => cv.addEventListener(ev, cancelHold));
+} else {
+  // 포인터 이벤트가 없는 옛 iOS는 터치 이벤트로
+  cv.addEventListener('touchstart', e => { const t = e.touches[0]; holdStart(t.clientX, t.clientY); e.preventDefault(); }, { passive: false });
+  cv.addEventListener('touchmove', e => { const t = e.touches[0]; holdMove(t.clientX, t.clientY); }, { passive: true });
+  ['touchend', 'touchcancel'].forEach(ev => cv.addEventListener(ev, cancelHold));
+  cv.addEventListener('mousedown', e => holdStart(e.clientX, e.clientY));
+  cv.addEventListener('mouseup', cancelHold);
+}
+cv.addEventListener('contextmenu', e => e.preventDefault());
+$('close').onclick = closeMenu;
+menu.addEventListener('click', e => { if (e.target === menu) closeMenu(); });
+$('fs').onclick = async () => {
+  const d = document, el = d.documentElement;
+  try {
+    if (d.fullscreenElement || d.webkitFullscreenElement) await (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+    else await (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+  }
+  catch (e) { $('fs').textContent = '전체 화면 불가'; }
+};
+setTimeout(() => $('hint').style.opacity = 0, 4000);
+
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !menu.hidden) { closeMenu(); return; }
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'm' || e.key === 'M') openMenu();
+  else if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'Escape') { st.live = true; sync(); save(); }
+});
+sync();
+
+// ---- 그리기 ----
+let phase = 0, last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .25); last = now; DT = dt;
+  const s0 = parseLocal(st.start), e0 = parseLocal(st.end), span = Math.max(e0 - s0, 1000);
+  let p, elapsed;
+  if (st.live) { elapsed = Math.max(Date.now() - s0, 0); p = Math.min(elapsed / span, 1); $('prog').value = p; }
+  else { p = st.prog; elapsed = p * span; }
+  const sec = Math.floor(elapsed / 1000), pad = n => String(n).padStart(2, '0');
+
+  if (!BGS[LY.w]) BGS[LY.w] = reflector(LY.w, LY.h);
+  g.drawImage(BGS[LY.w], 0, 0);
+  if (st.frame && LY.frame) drawFrame(LY.frame);
+  drawGroup('p', PANTHER, p);
+  drawGroup('c', CLOWN, p);
+  seven('day', 'DAY - ' + String(Math.floor(sec / 86400)).padStart(S.dayDigits, '_'), ...LY.day, 110);
+  seven('time', `${pad(Math.floor(sec % 86400 / 3600))}:${pad(Math.floor(sec % 3600 / 60))}:${pad(sec % 60)}`, ...LY.time, 64);
+  bar(...LY.bar, S.hunger[0] + (S.hunger[1] - S.hunger[0]) * p);
+  const bpm = S.bpm[0] + (S.bpm[1] - S.bpm[0]) * p;
+  phase = (phase + dt * bpm / 60) % 1;
+  drawSeg('heart', [HEART[0], ...LY.heart, HEART[3]], phase < S.beatOn);
+  seven('bpm', String(Math.round(bpm)).padStart(S.bpmDigits, '_'), ...LY.bpm, 64);
+
+  const ci = Math.min(Math.floor(p * CLOWN.stages), CLOWN.stages - 1) + 1, pi = Math.min(Math.floor(p * PANTHER.stages), PANTHER.stages - 1) + 1;
+  $('info').textContent = `진행률 ${(p * 100).toFixed(1)}% · 광대 ${ci}/${CLOWN.stages} · 흑표범 ${pi}/${PANTHER.stages}${st.live ? '' : ' · 미리보기'}`;
+  requestAnimationFrame(frame);
+}
+Promise.all([...CLOWN.segs, ...PANTHER.segs, HEART].map(s => s[0]).filter((v, i, a) => a.indexOf(v) === i).map(load))
+  .then(() => requestAnimationFrame(frame));
+}
+</script>
+</body>
+</html>
