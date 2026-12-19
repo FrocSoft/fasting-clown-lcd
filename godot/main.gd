@@ -61,6 +61,7 @@ const STATE_PATH := "user://state.cfg"
 const UI_PATH := "user://ui.cfg"
 var layout_name := "wide"
 var frame_on := true
+var hint_on := true
 var current_progress := 0.0
 var _points: Array[float] = []
 var menu: CanvasLayer
@@ -235,6 +236,15 @@ func set_frame(on: bool) -> void:
 	_save_ui()
 
 
+## 하단 디버그 안내 글씨 보이기/가리기
+func set_hint(on: bool) -> void:
+	hint_on = on
+	if _debug_label:
+		_debug_label.visible = on
+	_save_ui()
+	menu.sync()
+
+
 ## p < 0 이면 실시간, 0~1 이면 그 진행률로 미리보기
 func set_preview(p: float) -> void:
 	preview_progress = p
@@ -315,6 +325,7 @@ func _load_ui() -> void:
 		return
 	layout_name = str(c.get_value("ui", "layout", layout_name))
 	frame_on = bool(c.get_value("ui", "frame", frame_on))
+	hint_on = bool(c.get_value("ui", "hint", hint_on))
 	preview_progress = float(c.get_value("ui", "preview", preview_progress))
 	start_unix = float(c.get_value("ui", "start_unix", start_unix))
 	end_unix = float(c.get_value("ui", "end_unix", end_unix))
@@ -324,6 +335,7 @@ func _save_ui() -> void:
 	var c := ConfigFile.new()
 	c.set_value("ui", "layout", layout_name)
 	c.set_value("ui", "frame", frame_on)
+	c.set_value("ui", "hint", hint_on)
 	c.set_value("ui", "preview", preview_progress)
 	c.set_value("ui", "start_unix", start_unix)
 	c.set_value("ui", "end_unix", end_unix)
@@ -424,7 +436,8 @@ func _setup_debug() -> void:
 	_debug_label.add_theme_font_size_override("font_size", 24)
 	_debug_label.add_theme_color_override("font_color", Color.RED)
 	layer.add_child(_debug_label)
-	_debug_label.text = "DEBUG  <- / -> : step   Esc: real time   M: menu   F2: overlap check"
+	_debug_label.text = "DEBUG  <- / -> : step   Esc: real time   M: menu   H: hide this   F2: overlap check"
+	_debug_label.visible = hint_on
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -439,6 +452,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			step(-1)
 		KEY_ESCAPE:
 			set_preview(-1.0)
+		KEY_H:
+			set_hint(not hint_on)
 		KEY_F2:
 			if OS.is_debug_build():
 				_toggle_overlap()
