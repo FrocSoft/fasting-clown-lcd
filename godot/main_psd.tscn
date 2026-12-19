@@ -11,6 +11,7 @@
 [ext_resource type="Texture2D" path="res://art/clown_psd_s0.png" id="t0"]
 [ext_resource type="Texture2D" path="res://art/clown_psd_s1.png" id="t1"]
 [ext_resource type="Texture2D" path="res://art/clown_psd_s2.png" id="t2"]
+[ext_resource type="Texture2D" path="res://art/clown_psd_s12.png" id="t12"]
 [ext_resource type="Texture2D" path="res://art/panther_far.png" id="tpf"]
 [ext_resource type="Texture2D" path="res://art/panther_mid.png" id="tpm"]
 [ext_resource type="Texture2D" path="res://art/panther_leap.png" id="tpl"]
@@ -78,6 +79,12 @@ script = ExtResource("3")
 texture = ExtResource("t1")
 style = ExtResource("st")
 lit_in = Array[int]([1])
+
+[node name="Stage1Arms" type="Node2D" parent="Scene/Clown"]
+script = ExtResource("3")
+texture = ExtResource("t12")
+style = ExtResource("st")
+lit_in = Array[int]([1, 2])
 
 [node name="Stage2" type="Node2D" parent="Scene/Clown"]
 script = ExtResource("3")
