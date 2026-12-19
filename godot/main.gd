@@ -436,7 +436,7 @@ func _setup_debug() -> void:
 	_debug_label.add_theme_font_size_override("font_size", 24)
 	_debug_label.add_theme_color_override("font_color", Color.RED)
 	layer.add_child(_debug_label)
-	_debug_label.text = "DEBUG  <- / -> : step   Esc: real time   M: menu   H: hide this   F2: overlap check"
+	_debug_label.text = "DEBUG  <- / -> : step   Esc: real time   M: menu   F: fullscreen   H: hide this   F2: overlap check"
 	_debug_label.visible = hint_on
 
 
@@ -452,6 +452,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			step(-1)
 		KEY_ESCAPE:
 			set_preview(-1.0)
+		KEY_F:
+			menu._toggle_fullscreen()
 		KEY_H:
 			set_hint(not hint_on)
 		KEY_F2:
