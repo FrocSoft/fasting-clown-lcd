@@ -38,6 +38,8 @@ func check(root: Node) -> void:
 				var p := inv * Vector2((gx + 0.5) * CELL, (gy + 0.5) * CELL)
 				if not local.has_point(p):
 					continue
+				if sh.has("inner") and sh.inner.has_point(p):
+					continue
 				if img:
 					var uv := p - local.position
 					if img.get_pixel(int(uv.x), int(uv.y)).a < 0.5:
@@ -86,6 +88,11 @@ func _collect(node: Node, out: Array = []) -> Array:
 				img.decompress()
 			out.append({name = _path(c), xf = c.get_global_transform(),
 				rect = Rect2(-size * 0.5, size), img = img})
+		elif c is LcdFrame and c.visible:
+			# 테두리는 선 부분만: 바깥 사각형에서 안쪽 사각형을 뺀 고리 (모서리 둥근 부분은 근사)
+			var fw: float = c.line_width
+			out.append({name = _path(c), xf = c.get_global_transform(),
+				rect = Rect2(Vector2.ZERO, c.size), inner = Rect2(Vector2(fw, fw), c.size - Vector2(fw, fw) * 2)})
 		elif c is LcdBar and c.visible:
 			var bw: float = c.cells * (c.cell_size.x + c.cell_gap) - c.cell_gap
 			out.append({name = _path(c), xf = c.get_global_transform(),

@@ -1,5 +1,27 @@
 extends Node2D
 ## 단식 화면: DAY 카운트, 경과 시간, 진행률에 따른 스프라이트 교체, 다가오는 배경.
+## 화면을 1.2초 길게 누르면(또는 M 키) 설정 메뉴: 비율, 테두리, 실시간/단계 미리보기, 기간, 전체 화면.
+
+## 화면 비율별 배치. scene: 광대·흑표범 묶음(Scene 노드)을 from 중심에서 to로 옮기고 k배.
+## frame: 테두리 [x, y, 폭, 높이]. 웹 버전의 LAYOUTS와 같은 값.
+const LAYOUTS := {
+	"wide": {
+		"size": Vector2(1920, 1080),
+		"day": Vector2(960, 110), "time": Vector2(960, 240),
+		"bar": Vector2(80, 80), "heart": Vector2(1560, 110), "bpm": Vector2(1735, 110),
+		"scene_from": Vector2(1040, 674), "scene_to": Vector2(960, 690), "scene_k": 0.9,
+		"frame": Rect2(490, 318, 940, 744),
+	},
+	"square": {
+		"size": Vector2(1080, 1080),
+		"day": Vector2(540, 110), "time": Vector2(540, 240),
+		"bar": Vector2(60, 320), "heart": Vector2(800, 348), "bpm": Vector2(945, 348),
+		"scene_from": Vector2(1040, 674), "scene_to": Vector2(540, 729), "scene_k": 0.815,
+		"frame": Rect2(115, 394, 850, 670),
+	},
+}
+## 메뉴를 여는 길게 누르기 시간(초)
+const HOLD_TIME := 1.2
 
 ## 화면 전체 LCD 색 설정
 @export var style: LcdStyle
@@ -27,27 +49,41 @@ extends Node2D
 @onready var hunger_bar: LcdBar = $HungerBar
 @onready var heart: LcdSegment = $Heart
 @onready var bpm_label: SegmentDisplay = $BpmLabel
+@onready var frame: LcdFrame = $Frame
+## 광대·흑표범 묶음. 비율에 따라 위치와 크기가 바뀜
+@onready var scene_root: Node2D = $Scene
 ## 자식 LcdSegment들이 단계별 그림. 위에서부터 순서대로 하나씩 켜짐
-@onready var clown: Node2D = $Clown
+@onready var clown: Node2D = $Scene/Clown
 ## 자식 LcdSegment들이 위치별 그림. 위에서부터 순서대로 하나씩 켜짐
-@onready var panther: Node2D = $Panther
+@onready var panther: Node2D = $Scene/Panther
 
 const STATE_PATH := "user://state.cfg"
+const UI_PATH := "user://ui.cfg"
+var layout_name := "wide"
+var frame_on := true
+var current_progress := 0.0
+var _points: Array[float] = []
+var menu: CanvasLayer
+var _badge: Control
+var _ring: Control
+var _hold_pos = null
+var _hold_t := 0.0
 var start_unix := 0.0
 var end_unix := 0.0
 var preview_progress := -1.0
 var _beat_phase := 0.0
 
-# --- 디버그: ←/→ 로 단계 넘기기, Esc 로 실제 시간 복귀 (디버그 빌드에서만) ---
-var _debug_points: Array[float] = []
-var _debug_index := -1
+# --- 디버그 빌드 전용: F2 겹침 검사, 화면 아래 상태 표시 ---
 var _debug_label: Label
 
 
 func _ready() -> void:
 	_load_settings()
+	_load_ui()
+	_compute_points()
+	_build_overlay()
+	apply_layout()
 	if style:
-		_apply_reflector()
 		style.changed.connect(_apply_reflector)
 	if OS.is_debug_build():
 		_setup_debug()
@@ -60,6 +96,9 @@ func _process(delta: float) -> void:
 	if preview_progress >= 0.0:
 		progress = clampf(preview_progress, 0.0, 1.0)
 		elapsed = progress * (end_unix - start_unix)
+	current_progress = progress
+	_badge.visible = preview_progress >= 0.0
+	_update_hold(delta)
 
 	var total := int(elapsed)
 	# 실제 LCD처럼 자릿수를 고정 (빈 자리는 꺼진 세그먼트로 비침)
@@ -149,7 +188,151 @@ func _apply_reflector() -> void:
 	mat.set_shader_parameter("resolution", background.size)
 
 
-func _setup_debug() -> void:
+# ================= 배치 =================
+
+func apply_layout() -> void:
+	var L: Dictionary = LAYOUTS.get(layout_name, LAYOUTS.wide)
+	var sz: Vector2 = L.size
+	get_window().content_scale_size = Vector2i(sz)
+	background.position = Vector2.ZERO
+	background.size = sz
+	_place_label(day_label, L.day, sz.x, 140)
+	_place_label(time_label, L.time, sz.x, 80)
+	_place_label(bpm_label, L.bpm, 250, 80)
+	hunger_bar.position = L.bar
+	heart.position = L.heart
+	var k: float = L.scene_k
+	scene_root.scale = Vector2(k, k)
+	scene_root.position = L.scene_to - L.scene_from * k
+	var fr: Rect2 = L.frame
+	frame.position = fr.position
+	frame.size = fr.size
+	frame.visible = frame_on
+	if style:
+		_apply_reflector()
+	if _debug_label:
+		_debug_label.position = Vector2(20, sz.y - 50)
+
+
+func _place_label(c: Control, center: Vector2, w: float, h: float) -> void:
+	c.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	c.position = Vector2(center.x - w * 0.5, center.y - h * 0.5)
+	c.size = Vector2(w, h)
+
+
+# ================= 메뉴에서 부르는 동작 =================
+
+func set_layout(name: String) -> void:
+	layout_name = name
+	apply_layout()
+	_save_ui()
+	menu.sync()
+
+
+func set_frame(on: bool) -> void:
+	frame_on = on
+	frame.visible = on
+	_save_ui()
+
+
+## p < 0 이면 실시간, 0~1 이면 그 진행률로 미리보기
+func set_preview(p: float) -> void:
+	preview_progress = p
+	if p >= 0.0:
+		current_progress = p
+	_save_ui()
+
+
+## 화면이 바뀌는 시점(광대·흑표범 단계 경계)들 사이를 하나씩 이동
+func step(dir: int) -> void:
+	if _points.is_empty():
+		return
+	var cur := current_progress
+	var target := _points[0]
+	if dir > 0:
+		target = _points[-1]
+		for p in _points:
+			if p > cur + 1e-6:
+				target = p
+				break
+	else:
+		for p in _points:
+			if p < cur - 1e-6:
+				target = p
+	set_preview(target)
+
+
+func set_start_now() -> void:
+	start_unix = Time.get_unix_time_from_system()
+	_save_ui()
+	menu.sync()
+
+
+## 메뉴의 기간 입력을 적용. 문제가 있으면 오류 문장을, 없으면 빈 문자열을 돌려줌
+func set_period(start_text: String, end_text: String) -> String:
+	var s := _parse_local(start_text)
+	var e := _parse_local(end_text)
+	if s < 0.0 or e < 0.0:
+		return "형식이 맞지 않습니다. 예: 2027-01-31 18:00:00"
+	if e <= s:
+		return "종료 시각이 시작 시각보다 뒤여야 합니다."
+	start_unix = s
+	end_unix = e
+	_save_ui()
+	return "적용했습니다."
+
+
+func status_text() -> String:
+	var parts := ["진행률 %.1f%%" % (current_progress * 100.0)]
+	for pair in [["광대", clown], ["흑표범", panther]]:
+		var n := stage_count(pair[1])
+		if n > 0:
+			parts.append("%s %d/%d" % [pair[0], mini(int(current_progress * n), n - 1) + 1, n])
+	if preview_progress >= 0.0:
+		parts.append("미리보기")
+	return " · ".join(parts)
+
+
+func unix_to_local(u: float) -> String:
+	var bias_min: int = Time.get_time_zone_from_system().get("bias", 0)
+	return Time.get_datetime_string_from_unix_time(int(u) + bias_min * 60, true)
+
+
+func _parse_local(t: String) -> float:
+	var re := RegEx.create_from_string("^\\s*(\\d{4})-(\\d{2})-(\\d{2})[ T](\\d{2}):(\\d{2})(?::(\\d{2}))?\\s*$")
+	var m := re.search(t)
+	if m == null:
+		return -1.0
+	var sec := m.get_string(6) if m.get_string(6) != "" else "00"
+	return _local_to_unix("%s-%s-%s %s:%s:%s" % [m.get_string(1), m.get_string(2), m.get_string(3), m.get_string(4), m.get_string(5), sec])
+
+
+# ================= 저장 =================
+
+func _load_ui() -> void:
+	var c := ConfigFile.new()
+	if c.load(UI_PATH) != OK:
+		return
+	layout_name = str(c.get_value("ui", "layout", layout_name))
+	frame_on = bool(c.get_value("ui", "frame", frame_on))
+	preview_progress = float(c.get_value("ui", "preview", preview_progress))
+	start_unix = float(c.get_value("ui", "start_unix", start_unix))
+	end_unix = float(c.get_value("ui", "end_unix", end_unix))
+
+
+func _save_ui() -> void:
+	var c := ConfigFile.new()
+	c.set_value("ui", "layout", layout_name)
+	c.set_value("ui", "frame", frame_on)
+	c.set_value("ui", "preview", preview_progress)
+	c.set_value("ui", "start_unix", start_unix)
+	c.set_value("ui", "end_unix", end_unix)
+	c.save(UI_PATH)
+
+
+# ================= 길게 누르기, 미리보기 표시 =================
+
+func _compute_points() -> void:
 	# 광대/흑표범 단계가 바뀌는 경계를 모아, 각 구간의 가운데 값을 단계로 씀
 	var cuts := {0.0: true, 1.0: true}
 	for group in [clown, panther]:
@@ -158,45 +341,107 @@ func _setup_debug() -> void:
 			cuts[snappedf(float(i) / n, 0.0001)] = true
 	var sorted := cuts.keys()
 	sorted.sort()
+	_points.clear()
 	for i in sorted.size() - 1:
-		_debug_points.append((sorted[i] + sorted[i + 1]) * 0.5)
+		_points.append((sorted[i] + sorted[i + 1]) * 0.5)
 
+
+func _build_overlay() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 15
+	add_child(layer)
+
+	var badge := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.78, 0.16, 0.16)
+	sb.set_corner_radius_all(20)
+	sb.content_margin_left = 16; sb.content_margin_right = 16
+	sb.content_margin_top = 4; sb.content_margin_bottom = 4
+	badge.add_theme_stylebox_override("panel", sb)
+	var bl := Label.new()
+	bl.text = "미리보기 중"
+	bl.add_theme_font_size_override("font_size", 22)
+	badge.add_child(bl)
+	badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	badge.position = Vector2(-20, 16)
+	badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.visible = false
+	layer.add_child(badge)
+	_badge = badge
+
+	_ring = preload("res://hold_ring.gd").new()
+	_ring.visible = false
+	layer.add_child(_ring)
+
+	menu = preload("res://touch_menu.gd").new()
+	add_child(menu)
+	menu.build(self)
+
+
+func _input(event: InputEvent) -> void:
+	if menu.visible:
+		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			menu.close()
+			get_viewport().set_input_as_handled()
+		return
+	# 터치도 마우스 이벤트로 들어옴 (Godot 기본 설정: 터치를 마우스로 흉내)
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_hold_pos = event.position
+			_hold_t = 0.0
+		else:
+			_cancel_hold()
+	elif event is InputEventMouseMotion and _hold_pos != null:
+		if event.position.distance_to(_hold_pos) > 20.0:
+			_cancel_hold()
+
+
+func _update_hold(delta: float) -> void:
+	if _hold_pos == null:
+		return
+	_hold_t += delta
+	var k := _hold_t / HOLD_TIME
+	_ring.visible = _hold_t > 0.25
+	_ring.position = _hold_pos
+	_ring.progress = minf(k, 1.0)
+	if k >= 1.0:
+		_cancel_hold()
+		menu.open()
+
+
+func _cancel_hold() -> void:
+	_hold_pos = null
+	_ring.visible = false
+
+
+func _setup_debug() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 10
 	add_child(layer)
 	_debug_label = Label.new()
-	_debug_label.position = Vector2(20, 1030)
+	_debug_label.position = Vector2(20, LAYOUTS[layout_name].size.y - 50)
 	_debug_label.add_theme_font_size_override("font_size", 24)
 	_debug_label.add_theme_color_override("font_color", Color.RED)
 	layer.add_child(_debug_label)
-	_update_debug_label()
+	_debug_label.text = "DEBUG  <- / -> : step   Esc: real time   M: menu   F2: overlap check"
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _debug_label == null or not (event is InputEventKey and event.pressed and not event.echo):
+	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	match event.keycode:
+		KEY_M:
+			menu.open()
 		KEY_RIGHT:
-			_debug_index = mini(_debug_index + 1, _debug_points.size() - 1)
+			step(1)
 		KEY_LEFT:
-			_debug_index = maxi(_debug_index - 1, 0)
+			step(-1)
 		KEY_ESCAPE:
-			_debug_index = -1
+			set_preview(-1.0)
 		KEY_F2:
-			_toggle_overlap()
-			return
-		_:
-			return
-	preview_progress = _debug_points[_debug_index] if _debug_index >= 0 else -1.0
-	_update_debug_label()
-
-
-func _update_debug_label() -> void:
-	if _debug_index < 0:
-		_debug_label.text = "DEBUG  <- / -> : step   F2: overlap check"
-	else:
-		_debug_label.text = "DEBUG  %d / %d  (progress %.3f)  Esc: real time" % [
-			_debug_index + 1, _debug_points.size(), preview_progress]
+			if OS.is_debug_build():
+				_toggle_overlap()
 
 
 var _overlap: Node2D
