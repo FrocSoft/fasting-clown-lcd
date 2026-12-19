@@ -1,0 +1,144 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="Script" path="res://segment_display.gd" id="2"]
+[ext_resource type="Script" path="res://lcd_segment.gd" id="3"]
+[ext_resource type="Resource" path="res://lcd_style.tres" id="st"]
+[ext_resource type="Script" path="res://lcd_bar.gd" id="4"]
+[ext_resource type="Script" path="res://lcd_frame.gd" id="5"]
+[ext_resource type="Texture2D" path="res://art/heart.svg" id="th"]
+[ext_resource type="Texture2D" path="res://art/clown_psd_common.png" id="tc"]
+[ext_resource type="Texture2D" path="res://art/clown_psd_s0.png" id="t0"]
+[ext_resource type="Texture2D" path="res://art/clown_psd_s1.png" id="t1"]
+[ext_resource type="Texture2D" path="res://art/clown_psd_s2.png" id="t2"]
+[ext_resource type="Texture2D" path="res://art/panther_far.png" id="tpf"]
+[ext_resource type="Texture2D" path="res://art/panther_mid.png" id="tpm"]
+[ext_resource type="Texture2D" path="res://art/panther_leap.png" id="tpl"]
+
+[node name="Main" type="Node2D"]
+texture_filter = 5
+script = ExtResource("1")
+style = ExtResource("st")
+
+[node name="Background" type="ColorRect" parent="."]
+offset_right = 1920.0
+offset_bottom = 1080.0
+color = Color(0.76, 0.78, 0.73, 1)
+
+[node name="Frame" type="Node2D" parent="."]
+position = Vector2(490, 318)
+script = ExtResource("5")
+style = ExtResource("st")
+
+[node name="Scene" type="Node2D" parent="."]
+position = Vector2(24, 83.4)
+scale = Vector2(0.9, 0.9)
+
+[node name="Panther" type="Node2D" parent="Scene"]
+
+[node name="Pos0" type="Node2D" parent="Scene/Panther"]
+position = Vector2(1486, 540)
+scale = Vector2(0.869, 0.869)
+script = ExtResource("3")
+texture = ExtResource("tpf")
+style = ExtResource("st")
+
+[node name="Pos1" type="Node2D" parent="Scene/Panther"]
+position = Vector2(1329, 619)
+scale = Vector2(0.869, 0.869)
+script = ExtResource("3")
+texture = ExtResource("tpm")
+style = ExtResource("st")
+
+[node name="Pos2" type="Node2D" parent="Scene/Panther"]
+position = Vector2(795, 570)
+scale = Vector2(0.869, 0.869)
+script = ExtResource("3")
+texture = ExtResource("tpl")
+style = ExtResource("st")
+
+[node name="Clown" type="Node2D" parent="Scene"]
+position = Vector2(960, 780)
+scale = Vector2(0.5, 0.5)
+
+[node name="Common" type="Node2D" parent="Scene/Clown"]
+script = ExtResource("3")
+texture = ExtResource("tc")
+style = ExtResource("st")
+lit_in = Array[int]([0, 1, 2])
+
+[node name="Stage0" type="Node2D" parent="Scene/Clown"]
+script = ExtResource("3")
+texture = ExtResource("t0")
+style = ExtResource("st")
+lit_in = Array[int]([0])
+
+[node name="Stage1" type="Node2D" parent="Scene/Clown"]
+script = ExtResource("3")
+texture = ExtResource("t1")
+style = ExtResource("st")
+lit_in = Array[int]([1])
+
+[node name="Stage2" type="Node2D" parent="Scene/Clown"]
+script = ExtResource("3")
+texture = ExtResource("t2")
+style = ExtResource("st")
+lit_in = Array[int]([2])
+
+[node name="DayLabel" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 0
+offset_top = 40.0
+offset_right = 1920.0
+offset_bottom = 180.0
+script = ExtResource("2")
+text = "DAY - 0"
+digit_height = 110.0
+thickness_ratio = 0.095
+slant = 0.06
+style = ExtResource("st")
+
+[node name="TimeLabel" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 0
+offset_top = 200.0
+offset_right = 1920.0
+offset_bottom = 280.0
+script = ExtResource("2")
+text = "00:00:00"
+digit_height = 64.0
+thickness_ratio = 0.095
+slant = 0.06
+style = ExtResource("st")
+
+[node name="HungerBar" type="Node2D" parent="."]
+position = Vector2(80, 80)
+script = ExtResource("4")
+style = ExtResource("st")
+
+[node name="Heart" type="Node2D" parent="."]
+position = Vector2(1560, 110)
+scale = Vector2(0.4, 0.4)
+script = ExtResource("3")
+texture = ExtResource("th")
+style = ExtResource("st")
+
+[node name="BpmLabel" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 0
+offset_left = 1610.0
+offset_top = 70.0
+offset_right = 1860.0
+offset_bottom = 150.0
+script = ExtResource("2")
+text = "_72"
+digit_height = 64.0
+thickness_ratio = 0.095
+slant = 0.06
+style = ExtResource("st")
+
+[node name="Bezel" type="CanvasLayer" parent="."]
+layer = 2
+
+[node name="Print" type="Sprite2D" parent="Bezel"]
+centered = false
