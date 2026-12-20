@@ -103,7 +103,7 @@ func build(owner_main: Node) -> void:
 	v.add_child(_msg)
 
 	v.add_child(_caption("화면"))
-	v.add_child(_row([_button("fullscreen", "전체 화면", true), _button("hint", "하단 안내 글씨", true)]))
+	v.add_child(_row([_button("fullscreen", "전체 화면", true), _button("low", "저사양 모드", true), _button("hint", "하단 안내 글씨", true)]))
 	_btn.hint.visible = OS.is_debug_build()
 
 	var close_btn := _button("close", "닫기")
@@ -119,6 +119,7 @@ func build(owner_main: Node) -> void:
 	_btn.apply.pressed.connect(_apply_period)
 	_btn.reset.pressed.connect(func(): main.set_start_now())
 	_btn.fullscreen.pressed.connect(_toggle_fullscreen)
+	_btn.low.pressed.connect(func(): main.set_low_spec(_btn.low.button_pressed))
 	_btn.hint.pressed.connect(func(): main.set_hint(_btn.hint.button_pressed))
 	_btn.close.pressed.connect(close)
 
@@ -144,6 +145,7 @@ func sync() -> void:
 	_btn.square.button_pressed = main.layout_name == "square"
 	_btn.frame.button_pressed = main.frame_on
 	_btn.hint.button_pressed = main.hint_on
+	_btn.low.button_pressed = main.low_spec
 	_btn.live.button_pressed = main.preview_progress < 0.0
 	_btn.fullscreen.button_pressed = DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 	_slider.value = main.current_progress

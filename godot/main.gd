@@ -62,6 +62,12 @@ const UI_PATH := "user://ui.cfg"
 var layout_name := "wide"
 var frame_on := true
 var hint_on := true
+## 저사양 모드: 내부 해상도 낮춤, 30fps 제한, MSAA 끔, 반사판 질감을 한 번만 그려 이미지로 고정
+var low_spec := false
+const LOW_SCALE := 2.0 / 3.0
+const LOW_FPS := 30
+var _msaa_default := Viewport.MSAA_DISABLED
+var _bg_tex: TextureRect
 var current_progress := 0.0
 var _points: Array[float] = []
 var menu: CanvasLayer
@@ -83,6 +89,12 @@ func _ready() -> void:
 	_load_ui()
 	_compute_points()
 	_build_overlay()
+	_msaa_default = get_viewport().msaa_2d
+	_bg_tex = TextureRect.new()
+	_bg_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bg_tex.stretch_mode = TextureRect.STRETCH_SCALE
+	_bg_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	background.add_child(_bg_tex)
 	apply_layout()
 	if style:
 		style.changed.connect(_apply_reflector)
@@ -149,6 +161,7 @@ func _load_settings() -> void:
 
 	end_unix = _local_to_unix(str(cfg.get_value("time", "end", "")))
 	preview_progress = float(cfg.get_value("debug", "preview_progress", -1.0))
+	low_spec = bool(cfg.get_value("display", "low_spec", false))
 
 	var start_str := str(cfg.get_value("time", "start", ""))
 	if start_str != "":
@@ -176,17 +189,50 @@ func _local_to_unix(s: String) -> float:
 
 
 ## 바탕(ColorRect)에 반사판 질감 셰이더를 씌우고 LcdStyle 값을 넘김
-func _apply_reflector() -> void:
-	var mat := background.material as ShaderMaterial
-	if mat == null:
-		mat = ShaderMaterial.new()
-		mat.shader = preload("res://lcd_reflector.gdshader")
-		background.material = mat
+func _reflector_material(res: Vector2) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://lcd_reflector.gdshader")
 	mat.set_shader_parameter("base_color", style.background)
 	mat.set_shader_parameter("grain", style.grain)
 	mat.set_shader_parameter("blotch", style.blotch)
 	mat.set_shader_parameter("vignette", style.vignette)
-	mat.set_shader_parameter("resolution", background.size)
+	mat.set_shader_parameter("resolution", res)
+	return mat
+
+
+func _apply_reflector() -> void:
+	_bg_tex.size = background.size
+	if not low_spec:
+		background.material = _reflector_material(background.size)
+		_bg_tex.visible = false
+		return
+	# 저사양: 같은 셰이더로 한 번만 그려서 이미지로 고정
+	background.material = null
+	background.color = style.background
+	_bake_reflector()
+
+
+var _bake_id := 0
+
+func _bake_reflector() -> void:
+	_bake_id += 1
+	var my_id := _bake_id
+	var sz := Vector2i(background.size)
+	var vp := SubViewport.new()
+	vp.size = sz
+	vp.transparent_bg = false
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var rect := ColorRect.new()
+	rect.size = Vector2(sz)
+	rect.material = _reflector_material(Vector2(sz))
+	vp.add_child(rect)
+	add_child(vp)
+	await RenderingServer.frame_post_draw
+	if my_id == _bake_id and low_spec:
+		_bg_tex.texture = ImageTexture.create_from_image(vp.get_texture().get_image())
+		_bg_tex.size = background.size
+		_bg_tex.visible = true
+	vp.queue_free()
 
 
 # ================= 배치 =================
@@ -194,7 +240,7 @@ func _apply_reflector() -> void:
 func apply_layout() -> void:
 	var L: Dictionary = LAYOUTS.get(layout_name, LAYOUTS.wide)
 	var sz: Vector2 = L.size
-	get_window().content_scale_size = Vector2i(sz)
+	_apply_render_mode(sz)
 	background.position = Vector2.ZERO
 	background.size = sz
 	_place_label(day_label, L.day, sz.x, 140)
@@ -213,6 +259,23 @@ func apply_layout() -> void:
 		_apply_reflector()
 	if _debug_label:
 		_debug_label.position = Vector2(20, sz.y - 50)
+
+
+## 저사양이면 내부 해상도를 LOW_SCALE배로 그린 뒤 화면에 맞춰 확대
+func _apply_render_mode(sz: Vector2) -> void:
+	var w := get_window()
+	if low_spec:
+		w.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+		w.content_scale_size = Vector2i((sz * LOW_SCALE).round())
+		w.content_scale_factor = LOW_SCALE
+		Engine.max_fps = LOW_FPS
+		get_viewport().msaa_2d = Viewport.MSAA_DISABLED
+	else:
+		w.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+		w.content_scale_size = Vector2i(sz)
+		w.content_scale_factor = 1.0
+		Engine.max_fps = 0
+		get_viewport().msaa_2d = _msaa_default
 
 
 func _place_label(c: Control, center: Vector2, w: float, h: float) -> void:
@@ -234,6 +297,13 @@ func set_frame(on: bool) -> void:
 	frame_on = on
 	frame.visible = on
 	_save_ui()
+
+
+func set_low_spec(on: bool) -> void:
+	low_spec = on
+	apply_layout()
+	_save_ui()
+	menu.sync()
 
 
 ## 하단 디버그 안내 글씨 보이기/가리기
@@ -326,9 +396,14 @@ func _load_ui() -> void:
 	layout_name = str(c.get_value("ui", "layout", layout_name))
 	frame_on = bool(c.get_value("ui", "frame", frame_on))
 	hint_on = bool(c.get_value("ui", "hint", hint_on))
+	low_spec = bool(c.get_value("ui", "low_spec", low_spec))
 	preview_progress = float(c.get_value("ui", "preview", preview_progress))
-	start_unix = float(c.get_value("ui", "start_unix", start_unix))
-	end_unix = float(c.get_value("ui", "end_unix", end_unix))
+	# 저장된 기간이 올바를 때만 씀 (깨진 값이면 settings.cfg 값 유지)
+	var s0 := float(c.get_value("ui", "start_unix", 0.0))
+	var e0 := float(c.get_value("ui", "end_unix", 0.0))
+	if s0 > 0.0 and e0 > s0:
+		start_unix = s0
+		end_unix = e0
 
 
 func _save_ui() -> void:
@@ -336,6 +411,7 @@ func _save_ui() -> void:
 	c.set_value("ui", "layout", layout_name)
 	c.set_value("ui", "frame", frame_on)
 	c.set_value("ui", "hint", hint_on)
+	c.set_value("ui", "low_spec", low_spec)
 	c.set_value("ui", "preview", preview_progress)
 	c.set_value("ui", "start_unix", start_unix)
 	c.set_value("ui", "end_unix", end_unix)
