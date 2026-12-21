@@ -49,6 +49,7 @@ label{display:grid;gap:4px;flex:1 1 220px;font-size:14px}
   <div class="row"><span>화면 비율</span>
     <button id="wide" aria-pressed="true">16:9</button>
     <button id="square" aria-pressed="false">1:1</button>
+    <button id="tall" aria-pressed="false">세로</button>
     <button id="frame" aria-pressed="true">테두리</button>
   </div>
   <div class="row"><span>진행</span>
@@ -124,6 +125,9 @@ const LAYOUTS = {
           scene: { from: [1040, 674], to: [960, 690], k: 0.9 }, frame: [490, 318, 940, 744, 32] },
   square: { w: 1080, h: 1080, day: [540, 110], time: [540, 240], bar: [60, 320], heart: [800, 348], bpm: [945, 348],
           scene: { from: [1040, 674], to: [540, 729], k: 0.815 }, frame: [115, 394, 850, 670, 32] },
+  // 세로형: 갤럭시 탭 액티브3(1200×1920) 기준. 배치 값은 임시
+  tall: { w: 1200, h: 1920, day: [600, 150], time: [600, 290], bar: [80, 420], heart: [880, 448], bpm: [1040, 448],
+          scene: { from: [1040, 674], to: [600, 1110], k: 1.0 }, frame: [60, 560, 1080, 1100, 32] },
 };
 // 그림 영역 테두리: [x, y, 폭, 높이, 모서리 반경], 항상 켜진 세그먼트로 그림
 const FRAME_W = 6;
@@ -265,13 +269,13 @@ const points = cuts.slice(0, -1).map((c, i) => (c + cuts[i + 1]) / 2);
 
 function sync() {
   LY = LAYOUTS[st.layout] || LAYOUTS.wide;
-  if (cv.width !== LY.w) { cv.width = LY.w; cv.height = LY.h; }
-  $('wide').setAttribute('aria-pressed', st.layout !== 'square');
-  $('square').setAttribute('aria-pressed', st.layout === 'square');
+  if (cv.width !== LY.w || cv.height !== LY.h) { cv.width = LY.w; cv.height = LY.h; }
+  for (const k of ['wide', 'square', 'tall']) $(k).setAttribute('aria-pressed', LY === LAYOUTS[k]);
   $('live').setAttribute('aria-pressed', st.live);
   $('frame').setAttribute('aria-pressed', !!st.frame);
   $('badge').hidden = st.live;
   $('start').value = st.start; $('end').value = st.end;
+  if (!st.live) $('prog').value = st.prog;
 }
 function step(d) {
   let i = points.findIndex(p => p > st.prog + 1e-6);
@@ -283,6 +287,7 @@ $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
 $('wide').onclick = () => { st.layout = 'wide'; sync(); save(); };
 $('square').onclick = () => { st.layout = 'square'; sync(); save(); };
+$('tall').onclick = () => { st.layout = 'tall'; sync(); save(); };
 $('frame').onclick = () => { st.frame = !st.frame; sync(); save(); };
 $('live').onclick = () => { st.live = !st.live; sync(); save(); };
 $('prog').oninput = e => { st.live = false; st.prog = +e.target.value; sync(); save(); };
@@ -352,8 +357,9 @@ function frame(now) {
   else { p = st.prog; elapsed = p * span; }
   const sec = Math.floor(elapsed / 1000), pad = n => String(n).padStart(2, '0');
 
-  if (!BGS[LY.w]) BGS[LY.w] = reflector(LY.w, LY.h);
-  g.drawImage(BGS[LY.w], 0, 0);
+  const bgKey = LY.w + 'x' + LY.h;
+  if (!BGS[bgKey]) BGS[bgKey] = reflector(LY.w, LY.h);
+  g.drawImage(BGS[bgKey], 0, 0);
   if (st.frame && LY.frame) drawFrame(LY.frame);
   drawGroup('p', PANTHER, p);
   drawGroup('c', CLOWN, p);
