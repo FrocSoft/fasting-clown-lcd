@@ -66,6 +66,7 @@ label{display:grid;gap:4px;flex:1 1 220px;font-size:14px}
   </div>
   <div class="row"><span>화면</span>
     <button id="fs">전체 화면</button>
+    <button id="grid" aria-pressed="false">보정 격자</button>
   </div>
   <button id="close">닫기</button>
  </div>
@@ -245,6 +246,65 @@ function bar(x, y, v) {
   L.forEach((l, i) => { g.fillStyle = inkA(l); g.fillRect(x + i * (cw + gap), y, cw, ch); });
 }
 
+// ---- 보정 격자: 케이스 창 위치를 맞추기 위한 mm 눈금 (화면 왼쪽 위 모서리 기준) ----
+// 기기의 실제 화소 밀도. 갤럭시 탭 액티브3: 짧은 변 1200px = 약 107.7mm (공개 사양으로 계산, 자로 확인 필요)
+const DEVICE = { name: '갤럭시 탭 액티브3', pxPerMm: 1200 / 107.7 };
+let gridMark = null;
+// 캔버스가 화면에 놓인 방식 (object-fit: contain)
+function screenMap() {
+  const vw = cv.clientWidth, vh = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  const sc = Math.min(vw / LY.w, vh / LY.h);
+  return { vw, vh, dpr, sc, ox: (vw - LY.w * sc) / 2, oy: (vh - LY.h * sc) / 2 };
+}
+function drawGrid() {
+  const m = screenMap();
+  const mmPerCv = m.sc * m.dpr / DEVICE.pxPerMm;            // 캔버스 1px = 몇 mm
+  const toCv = (mm, o) => (mm * DEVICE.pxPerMm / m.dpr - o) / m.sc;  // 화면 기준 mm -> 캔버스 좌표
+  const maxX = (m.vw * m.dpr) / DEVICE.pxPerMm, maxY = (m.vh * m.dpr) / DEVICE.pxPerMm;
+  g.save();
+  g.font = '600 20px system-ui, sans-serif'; g.textBaseline = 'top';
+  for (let mm = 0; mm <= maxX; mm += 5) {
+    const x = toCv(mm, m.ox), major = mm % 10 === 0;
+    g.fillStyle = major ? 'rgba(220,30,30,.75)' : 'rgba(220,30,30,.3)';
+    g.fillRect(x - (major ? 1 : .5), 0, major ? 2 : 1, LY.h);
+    if (major && mm % 20 === 0) g.fillText(mm + '', x + 4, 4);
+  }
+  for (let mm = 0; mm <= maxY; mm += 5) {
+    const y = toCv(mm, m.oy), major = mm % 10 === 0;
+    g.fillStyle = major ? 'rgba(220,30,30,.75)' : 'rgba(220,30,30,.3)';
+    g.fillRect(0, y - (major ? 1 : .5), LY.w, major ? 2 : 1);
+    if (major && mm % 20 === 0 && mm > 0) g.fillText(mm + '', 4, y + 4);
+  }
+  // 안내 상자
+  const W = Math.round(m.vw * m.dpr), H = Math.round(m.vh * m.dpr), k = m.sc * m.dpr;
+  const lines = [
+    `보정 격자 (mm, 화면 왼쪽 위 모서리 기준) · 기준 기기: ${DEVICE.name}, 1mm = ${DEVICE.pxPerMm.toFixed(2)}px`,
+    `화면 ${m.vw}×${m.vh} × ${m.dpr} = ${W}×${H}px · 캔버스 ${LY.w}×${LY.h} · 배율 ${k.toFixed(3)}${Math.abs(k - 1) < .005 ? ' (1:1)' : ''}`,
+    '굵은 선 10mm, 가는 선 5mm. 자로 10mm 간격이 맞는지 확인하세요.',
+    '화면을 짧게 누르면 그 위치의 좌표가 표시됩니다.',
+  ];
+  if (gridMark) lines.push(`표시 지점: ${gridMark.mx.toFixed(1)}mm, ${gridMark.my.toFixed(1)}mm (캔버스 ${Math.round(gridMark.x)}, ${Math.round(gridMark.y)}px)`);
+  const bx = LY.w * .05, bw = LY.w * .9, by = LY.h * .42, lh = 30;
+  g.fillStyle = 'rgba(255,255,255,.88)'; g.fillRect(bx, by, bw, lines.length * lh + 20);
+  g.fillStyle = '#b00'; g.font = '600 20px system-ui, sans-serif';
+  lines.forEach((t, i) => g.fillText(t, bx + 14, by + 10 + i * lh, bw - 28));
+  if (gridMark) {
+    g.strokeStyle = '#06c'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(gridMark.x - 40, gridMark.y); g.lineTo(gridMark.x + 40, gridMark.y);
+    g.moveTo(gridMark.x, gridMark.y - 40); g.lineTo(gridMark.x, gridMark.y + 40); g.stroke();
+    g.fillStyle = '#06c';
+    g.fillText(`${gridMark.mx.toFixed(1)}, ${gridMark.my.toFixed(1)}mm`, gridMark.x + 8, gridMark.y + 8);
+  }
+  g.restore();
+}
+// 짧게 누르면 그 지점을 표시 (격자 켜졌을 때만)
+function markAt(clientX, clientY) {
+  if (!st.grid) return;
+  const m = screenMap(), r = cv.getBoundingClientRect();
+  const px = clientX - r.left, py = clientY - r.top;
+  gridMark = { x: (px - m.ox) / m.sc, y: (py - m.oy) / m.sc, mx: px * m.dpr / DEVICE.pxPerMm, my: py * m.dpr / DEVICE.pxPerMm };
+}
+
 // ---- 상태 ----
 const fmt = d => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
 // 'YYYY-MM-DDTHH:MM(:SS)'를 이 기기의 현지 시각으로 읽음 (옛 Safari는 UTC로 읽는 문제가 있음)
@@ -271,6 +331,7 @@ function sync() {
   LY = LAYOUTS[st.layout] || LAYOUTS.wide;
   if (cv.width !== LY.w || cv.height !== LY.h) { cv.width = LY.w; cv.height = LY.h; }
   for (const k of ['wide', 'square', 'tall']) $(k).setAttribute('aria-pressed', LY === LAYOUTS[k]);
+  $('grid').setAttribute('aria-pressed', !!st.grid);
   $('live').setAttribute('aria-pressed', st.live);
   $('frame').setAttribute('aria-pressed', !!st.frame);
   $('badge').hidden = st.live;
@@ -288,6 +349,7 @@ $('next').onclick = () => step(1);
 $('wide').onclick = () => { st.layout = 'wide'; sync(); save(); };
 $('square').onclick = () => { st.layout = 'square'; sync(); save(); };
 $('tall').onclick = () => { st.layout = 'tall'; sync(); save(); };
+$('grid').onclick = () => { st.grid = !st.grid; gridMark = null; sync(); save(); };
 $('frame').onclick = () => { st.frame = !st.frame; sync(); save(); };
 $('live').onclick = () => { st.live = !st.live; sync(); save(); };
 $('prog').oninput = e => { st.live = false; st.prog = +e.target.value; sync(); save(); };
@@ -307,21 +369,28 @@ function holdTick() {
   if (k >= 1) { cancelHold(); openMenu(); return; }
   holdRaf = requestAnimationFrame(holdTick);
 }
+let tapAt = null;
 function holdStart(x, y) {
-  holdAt = [x, y]; holdT = performance.now();
+  holdAt = [x, y]; holdT = performance.now(); tapAt = [x, y, holdT];
   press.style.left = x + 'px'; press.style.top = y + 'px';
   setTimeout(() => { if (holdAt) press.hidden = false; }, 250);
   holdTick();
 }
-function holdMove(x, y) { if (holdAt && Math.hypot(x - holdAt[0], y - holdAt[1]) > 20) cancelHold(); }
+function holdMove(x, y) { if (holdAt && Math.hypot(x - holdAt[0], y - holdAt[1]) > 20) { cancelHold(); tapAt = null; } }
+function tapEnd() {
+  if (tapAt && performance.now() - tapAt[2] < 400) markAt(tapAt[0], tapAt[1]);
+  tapAt = null;
+}
 if (window.PointerEvent) {
   cv.addEventListener('pointerdown', e => holdStart(e.clientX, e.clientY));
   cv.addEventListener('pointermove', e => holdMove(e.clientX, e.clientY));
+  cv.addEventListener('pointerup', tapEnd);
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => cv.addEventListener(ev, cancelHold));
 } else {
   // 포인터 이벤트가 없는 옛 iOS는 터치 이벤트로
   cv.addEventListener('touchstart', e => { const t = e.touches[0]; holdStart(t.clientX, t.clientY); e.preventDefault(); }, { passive: false });
   cv.addEventListener('touchmove', e => { const t = e.touches[0]; holdMove(t.clientX, t.clientY); }, { passive: true });
+  cv.addEventListener('touchend', tapEnd);
   ['touchend', 'touchcancel'].forEach(ev => cv.addEventListener(ev, cancelHold));
   cv.addEventListener('mousedown', e => holdStart(e.clientX, e.clientY));
   cv.addEventListener('mouseup', cancelHold);
@@ -370,6 +439,7 @@ function frame(now) {
   phase = (phase + dt * bpm / 60) % 1;
   drawSeg('heart', [HEART[0], ...LY.heart, HEART[3]], phase < S.beatOn);
   seven('bpm', String(Math.round(bpm)).padStart(S.bpmDigits, '_'), ...LY.bpm, 64);
+  if (st.grid) drawGrid();
 
   const ci = Math.min(Math.floor(p * CLOWN.stages), CLOWN.stages - 1) + 1, pi = Math.min(Math.floor(p * PANTHER.stages), PANTHER.stages - 1) + 1;
   $('info').textContent = `진행률 ${(p * 100).toFixed(1)}% · 광대 ${ci}/${CLOWN.stages} · 흑표범 ${pi}/${PANTHER.stages}${st.live ? '' : ' · 미리보기'}`;
