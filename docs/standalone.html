@@ -35,10 +35,13 @@ input[type=range]{width:100%;border:0;padding:0;background:none}
 label{display:grid;gap:4px;flex:1 1 220px;font-size:14px}
 #info{font-variant-numeric:tabular-nums;font-size:14px;opacity:.75}
 :focus-visible{outline:3px solid #e53935;outline-offset:2px}
+#sleep{position:fixed;top:0;left:0;right:0;bottom:0;background:#000;pointer-events:none}
+#sleep[hidden],.row[hidden],button[hidden]{display:none}
 </style>
 </head>
 <body>
 <canvas id="cv" width="1920" height="1080" aria-label="단식 광대 LCD 화면"></canvas>
+<div id="sleep" hidden></div>
 <div id="hint">화면을 길게 누르면 메뉴</div>
 <div id="badge" hidden>미리보기 중</div>
 <div id="press" hidden></div>
@@ -67,6 +70,13 @@ label{display:grid;gap:4px;flex:1 1 220px;font-size:14px}
   <div class="row"><span>화면</span>
     <button id="fs">전체 화면</button>
     <button id="grid" aria-pressed="false">보정 격자</button>
+  </div>
+  <div class="row" id="approw" hidden><span>태블릿 앱 · 화면 예약을 켜면 켜는 시각~끄는 시각 밖에는 화면이 검게 꺼짐 (길게 누르면 메뉴는 열림)</span>
+    <button id="sched" aria-pressed="false">화면 예약</button>
+    <label>켜는 시각 <input id="on" type="time"></label>
+    <label>끄는 시각 <input id="off" type="time"></label>
+    <button id="asettings">안드로이드 설정</button>
+    <button id="ahome">홈 앱 바꾸기</button>
   </div>
   <button id="close">닫기</button>
  </div>
@@ -323,8 +333,11 @@ function parseLocal(v) {
 }
 // 기본값. 브라우저에 설정이 저장되지 않는 환경(파일 미리보기 등)에서는 이 값이 쓰임.
 // start를 비우면 처음 연 순간이 시작. 형식: 'YYYY-MM-DDTHH:MM:SS' (이 기기의 현지 시각)
-const CONFIG = { start: '', end: '2027-01-31T18:00:00', layout: 'wide', frame: true };
-let st = { live: true, prog: 0, start: CONFIG.start || null, end: CONFIG.end, layout: CONFIG.layout, frame: CONFIG.frame };
+// 태블릿 앱(안드로이드) 안에서 열리면 window.LcdApp이 있음. 앱에서는 처음 비율이 세로
+const APP = window.LcdApp || null;
+const CONFIG = { start: '', end: '2027-01-31T18:00:00', layout: APP ? 'tall' : 'wide', frame: true };
+let st = { live: true, prog: 0, start: CONFIG.start || null, end: CONFIG.end, layout: CONFIG.layout, frame: CONFIG.frame,
+           sched: false, on: '10:00', off: '18:00' };
 let canStore = false;
 try { localStorage.setItem('fc-lcd-test', '1'); canStore = localStorage.getItem('fc-lcd-test') === '1'; } catch (e) {}
 try { Object.assign(st, JSON.parse(localStorage.getItem('fc-lcd') || '{}')); } catch (e) {}
@@ -346,7 +359,35 @@ function sync() {
   $('badge').hidden = st.live;
   $('start').value = st.start; $('end').value = st.end;
   if (!st.live) $('prog').value = st.prog;
+  $('sched').setAttribute('aria-pressed', !!st.sched);
+  $('on').value = st.on || ''; $('off').value = st.off || '';
+  // 앱: 세로 비율이면 세로 고정, 16:9면 가로 고정, 1:1이면 기기 방향을 따름
+  const ori = st.layout === 'tall' ? 'portrait' : st.layout === 'wide' ? 'landscape' : 'any';
+  if (APP && ori !== lastOri) { lastOri = ori; try { APP.setOrientation(ori); } catch (e) {} }
+  checkSleep();
 }
+let lastOri = null;
+// ---- 화면 예약(앱 전용): 켜는 시각~끄는 시각 밖이면 검은 화면 + 최소 밝기, 그리기도 멈춤 ----
+let sleeping = null;
+function mins(v) { const m = /^(\d{2}):(\d{2})/.exec(v || ''); return m ? +m[1] * 60 + +m[2] : null; }
+function offHours() {
+  if (!APP || !st.sched) return false;
+  const a = mins(st.on), b = mins(st.off);
+  if (a === null || b === null || a === b) return false;
+  const d = new Date(), n = d.getHours() * 60 + d.getMinutes();
+  return a < b ? !(n >= a && n < b) : !(n >= a || n < b);   // 자정을 넘는 시간대도 처리
+}
+function checkSleep() {
+  const s = offHours() && $('menu').hidden;
+  if (s === sleeping) return;
+  sleeping = s; $('sleep').hidden = !s;
+  if (APP) { try { APP.setSleep(s); } catch (e) {} }
+}
+setInterval(() => {
+  checkSleep();
+  // 앱: 오래 켜 두면 생길 수 있는 멈춤을 막으려고 매일 새벽 4시에 한 번 새로고침 (설정은 저장돼 있어 그대로 이어짐)
+  if (APP && new Date().getHours() === 4 && performance.now() > 3.6e6 && $('menu').hidden) location.reload();
+}, 15000);
 function step(d) {
   let i = points.findIndex(p => p > st.prog + 1e-6);
   if (d < 0) { i = -1; points.forEach((p, k) => { if (p < st.prog - 1e-6) i = k; }); if (i < 0) i = 0; }
@@ -365,11 +406,18 @@ $('prog').oninput = e => { st.live = false; st.prog = +e.target.value; sync(); s
 $('start').onchange = e => { st.start = e.target.value; save(); };
 $('end').onchange = e => { st.end = e.target.value; save(); };
 $('reset').onclick = () => { st.start = fmt(new Date()); sync(); save(); };
+$('approw').hidden = !APP;
+$('fs').hidden = !!APP;   // 앱은 처음부터 전체 화면
+$('sched').onclick = () => { st.sched = !st.sched; sync(); save(); };
+$('on').onchange = e => { st.on = e.target.value; sync(); save(); };
+$('off').onchange = e => { st.off = e.target.value; sync(); save(); };
+$('asettings').onclick = () => { try { APP.openSettings(); } catch (e) {} };
+$('ahome').onclick = () => { try { APP.openHomeSettings(); } catch (e) {} };
 // ---- 메뉴: 화면을 1.2초 길게 누르면 열림 (관람객의 짧은 터치로는 안 열리게) ----
 const menu = $('menu'), press = $('press'), HOLD = 1200;
 let holdT = 0, holdAt = null, holdRaf = 0;
-function openMenu() { menu.hidden = false; $('close').focus(); }
-function closeMenu() { menu.hidden = true; }
+function openMenu() { menu.hidden = false; checkSleep(); $('close').focus(); }
+function closeMenu() { menu.hidden = true; checkSleep(); }
 function cancelHold() { holdAt = null; press.hidden = true; cancelAnimationFrame(holdRaf); }
 function holdTick() {
   if (holdAt === null) return;
@@ -428,6 +476,7 @@ sync();
 // ---- 그리기 ----
 let phase = 0, last = performance.now();
 function frame(now) {
+  if (sleeping) { last = now; requestAnimationFrame(frame); return; }
   const dt = Math.min((now - last) / 1000, .25); last = now; DT = dt;
   const s0 = parseLocal(st.start), e0 = parseLocal(st.end), span = Math.max(e0 - s0, 1000);
   let p, elapsed;
