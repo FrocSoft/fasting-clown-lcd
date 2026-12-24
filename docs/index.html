@@ -70,6 +70,7 @@ label{display:grid;gap:4px;flex:1 1 220px;font-size:14px}
   <div class="row"><span>화면</span>
     <button id="fs">전체 화면</button>
     <button id="grid" aria-pressed="false">보정 격자</button>
+    <button id="back" aria-pressed="true">배경 그림</button>
   </div>
   <div class="row" id="approw" hidden><span>태블릿 앱 · 화면 예약을 켜면 켜는 시각~끄는 시각 밖에는 화면이 검게 꺼짐 (길게 누르면 메뉴는 열림)</span>
     <button id="sched" aria-pressed="false">화면 예약</button>
@@ -144,6 +145,36 @@ const LAYOUTS = {
 const FRAME_W = 6;
 const BGS = {};
 let LY = LAYOUTS.wide;
+
+// ---- 배경 그림: 실제 LCD 게임기처럼 반사판에 인쇄된 고정 그림 (켜짐/꺼짐 없음, 세그먼트 아래) ----
+// src: 그림 파일. fit: 'area'(세로형의 3:4 영역, 영역이 없는 비율은 화면 전체) | 'canvas'(화면 전체) | 'frame'(테두리 안)
+// blend: 반사판과 섞는 방식(multiply = 인쇄처럼 반사판 결이 비침), alpha: 농도. fit·alpha 값은 임시
+const BACKDROP = { src: 'art/backdrop.jpg', fit: 'area', blend: 'multiply', alpha: 0.85 };
+let backImg = null;
+function backRect() {
+  if (BACKDROP.fit === 'frame' && LY.frame) return LY.frame.slice(0, 4);
+  if (BACKDROP.fit === 'area' && LY.area) return LY.area;
+  return [0, 0, LY.w, LY.h];
+}
+// 반사판 위에 배경 그림을 한 번 합성해 둠 (매 프레임 다시 그리지 않음)
+function withBackdrop(refl) {
+  const c = document.createElement('canvas'); c.width = refl.width; c.height = refl.height;
+  const x = c.getContext('2d');
+  x.drawImage(refl, 0, 0);
+  const [rx, ry, rw, rh] = backRect(), iw = backImg.naturalWidth, ih = backImg.naturalHeight;
+  const k = Math.max(rw / iw, rh / ih), dw = iw * k, dh = ih * k;   // 영역을 꽉 채우고 넘치는 부분은 잘라냄
+  x.save(); x.beginPath(); x.rect(rx, ry, rw, rh); x.clip();
+  x.globalCompositeOperation = BACKDROP.blend; x.globalAlpha = BACKDROP.alpha;
+  x.drawImage(backImg, rx + (rw - dw) / 2, ry + (rh - dh) / 2, dw, dh);
+  x.restore();
+  return c;
+}
+const backReady = new Promise(res => {
+  const im = new Image();
+  im.onload = () => { backImg = im; res(); };
+  im.onerror = () => res();
+  im.src = BACKDROP.src;
+});
 const sceneXY = (x, y) => [(x - LY.scene.from[0]) * LY.scene.k + LY.scene.to[0], (y - LY.scene.from[1]) * LY.scene.k + LY.scene.to[1]];
 const SEG = { aspect: 0.55, thick: 0.095, gap: 0.012, slant: 0.06, spacing: 0.14 };
 const MAP = {'0':0b1111110,'1':0b0110000,'2':0b1101101,'3':0b1111001,'4':0b0110011,'5':0b1011011,
@@ -337,7 +368,7 @@ function parseLocal(v) {
 const APP = window.LcdApp || null;
 const CONFIG = { start: '', end: '2027-01-31T18:00:00', layout: APP ? 'tall' : 'wide', frame: true };
 let st = { live: true, prog: 0, start: CONFIG.start || null, end: CONFIG.end, layout: CONFIG.layout, frame: CONFIG.frame,
-           sched: false, on: '10:00', off: '18:00' };
+           sched: false, on: '10:00', off: '18:00', backdrop: true };
 let canStore = false;
 try { localStorage.setItem('fc-lcd-test', '1'); canStore = localStorage.getItem('fc-lcd-test') === '1'; } catch (e) {}
 try { Object.assign(st, JSON.parse(localStorage.getItem('fc-lcd') || '{}')); } catch (e) {}
@@ -360,6 +391,7 @@ function sync() {
   $('start').value = st.start; $('end').value = st.end;
   if (!st.live) $('prog').value = st.prog;
   $('sched').setAttribute('aria-pressed', !!st.sched);
+  $('back').setAttribute('aria-pressed', !!st.backdrop);
   $('on').value = st.on || ''; $('off').value = st.off || '';
   // 앱: 세로 비율이면 세로 고정, 16:9면 가로 고정, 1:1이면 기기 방향을 따름
   const ori = st.layout === 'tall' ? 'portrait' : st.layout === 'wide' ? 'landscape' : 'any';
@@ -409,6 +441,7 @@ $('reset').onclick = () => { st.start = fmt(new Date()); sync(); save(); };
 $('approw').hidden = !APP;
 $('fs').hidden = !!APP;   // 앱은 처음부터 전체 화면
 $('sched').onclick = () => { st.sched = !st.sched; sync(); save(); };
+$('back').onclick = () => { st.backdrop = !st.backdrop; sync(); save(); };
 $('on').onchange = e => { st.on = e.target.value; sync(); save(); };
 $('off').onchange = e => { st.off = e.target.value; sync(); save(); };
 $('asettings').onclick = () => { try { APP.openSettings(); } catch (e) {} };
@@ -484,8 +517,10 @@ function frame(now) {
   else { p = st.prog; elapsed = p * span; }
   const sec = Math.floor(elapsed / 1000), pad = n => String(n).padStart(2, '0');
 
-  const bgKey = LY.w + 'x' + LY.h;
-  if (!BGS[bgKey]) BGS[bgKey] = reflector(LY.w, LY.h);
+  const back = st.backdrop && backImg;
+  const rKey = LY.w + 'x' + LY.h, bgKey = rKey + (back ? '+b' : '');
+  if (!BGS[rKey]) BGS[rKey] = reflector(LY.w, LY.h);
+  if (!BGS[bgKey]) BGS[bgKey] = withBackdrop(BGS[rKey]);
   g.drawImage(BGS[bgKey], 0, 0);
   if (st.frame && LY.frame) drawFrame(LY.frame);
   drawGroup('p', PANTHER, p);
@@ -503,8 +538,8 @@ function frame(now) {
   $('info').textContent = `진행률 ${(p * 100).toFixed(1)}% · 광대 ${ci}/${CLOWN.stages} · 흑표범 ${pi}/${PANTHER.stages}${st.live ? '' : ' · 미리보기'}`;
   requestAnimationFrame(frame);
 }
-Promise.all([...CLOWN.segs, ...PANTHER.segs, HEART].map(s => s[0]).filter((v, i, a) => a.indexOf(v) === i).map(load))
-  .then(() => requestAnimationFrame(frame));
+Promise.all([...CLOWN.segs, ...PANTHER.segs, HEART].map(s => s[0]).filter((v, i, a) => a.indexOf(v) === i).map(load).concat(backReady))
+  .then(() => { $('back').hidden = !backImg; requestAnimationFrame(frame); });
 }
 </script>
 </body>
