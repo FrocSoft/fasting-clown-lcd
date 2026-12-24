@@ -50,9 +50,9 @@ label{display:grid;gap:4px;flex:1 1 220px;font-size:14px}
   <h2 id="mt">설정</h2>
   <p id="nostore" hidden style="margin:0;color:#ff8a80;font-size:14px">이 방식으로 연 화면은 설정이 저장되지 않습니다. 다시 열면 파일 안의 기본 시작·종료 시각(CONFIG)으로 돌아갑니다.</p>
   <div class="row"><span>화면 비율</span>
-    <button id="wide" aria-pressed="true">16:9</button>
-    <button id="square" aria-pressed="false">1:1</button>
-    <button id="tall" aria-pressed="false">세로</button>
+    <button id="wide" aria-pressed="false" hidden>16:9</button>
+    <button id="square" aria-pressed="false" hidden>1:1</button>
+    <button id="tall" aria-pressed="true">세로</button>
     <button id="frame" aria-pressed="true">테두리</button>
   </div>
   <div class="row"><span>진행</span>
@@ -149,7 +149,7 @@ let LY = LAYOUTS.wide;
 // ---- 배경 그림: 실제 LCD 게임기처럼 반사판에 인쇄된 고정 그림 (켜짐/꺼짐 없음, 세그먼트 아래) ----
 // src: 그림 파일. fit: 'area'(세로형의 3:4 영역, 영역이 없는 비율은 화면 전체) | 'canvas'(화면 전체) | 'frame'(테두리 안)
 // blend: 반사판과 섞는 방식(multiply = 인쇄처럼 반사판 결이 비침), alpha: 농도. fit·alpha 값은 임시
-const BACKDROP = { src: 'art/backdrop.jpg', fit: 'area', blend: 'multiply', alpha: 0.85 };
+const BACKDROP = { src: 'art/backdrop2.png', fit: 'canvas', blend: 'multiply', alpha: 0.85 };
 let backImg = null;
 function backRect() {
   if (BACKDROP.fit === 'frame' && LY.frame) return LY.frame.slice(0, 4);
@@ -364,14 +364,17 @@ function parseLocal(v) {
 }
 // 기본값. 브라우저에 설정이 저장되지 않는 환경(파일 미리보기 등)에서는 이 값이 쓰임.
 // start를 비우면 처음 연 순간이 시작. 형식: 'YYYY-MM-DDTHH:MM:SS' (이 기기의 현지 시각)
-// 태블릿 앱(안드로이드) 안에서 열리면 window.LcdApp이 있음. 앱에서는 처음 비율이 세로
+// 태블릿 앱(안드로이드) 안에서 열리면 window.LcdApp이 있음
 const APP = window.LcdApp || null;
-const CONFIG = { start: '', end: '2027-01-31T18:00:00', layout: APP ? 'tall' : 'wide', frame: true };
+// ONLY: 이 비율만 씀 (메뉴의 16:9·1:1 버튼은 숨김). 다른 비율도 쓰려면 null로 바꾸고 버튼의 hidden을 지움
+const ONLY = 'tall';
+const CONFIG = { start: '', end: '2027-01-31T18:00:00', layout: ONLY || (APP ? 'tall' : 'wide'), frame: true };
 let st = { live: true, prog: 0, start: CONFIG.start || null, end: CONFIG.end, layout: CONFIG.layout, frame: CONFIG.frame,
            sched: false, on: '10:00', off: '18:00', backdrop: true };
 let canStore = false;
 try { localStorage.setItem('fc-lcd-test', '1'); canStore = localStorage.getItem('fc-lcd-test') === '1'; } catch (e) {}
 try { Object.assign(st, JSON.parse(localStorage.getItem('fc-lcd') || '{}')); } catch (e) {}
+if (ONLY) st.layout = ONLY;
 document.getElementById('nostore').hidden = canStore;
 if (!st.start) st.start = fmt(new Date());
 const save = () => { try { localStorage.setItem('fc-lcd', JSON.stringify(st)); } catch (e) {} };
