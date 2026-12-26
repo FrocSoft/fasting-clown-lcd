@@ -37,6 +37,7 @@ label{display:grid;gap:4px;flex:1 1 220px;font-size:14px}
 :focus-visible{outline:3px solid #e53935;outline-offset:2px}
 #sleep{position:fixed;top:0;left:0;right:0;bottom:0;background:#000;pointer-events:none}
 #sleep[hidden],.row[hidden],button[hidden]{display:none}
+#menu.peek{background:transparent}#menu.peek .panel{opacity:.15}
 </style>
 </head>
 <body>
@@ -71,6 +72,9 @@ label{display:grid;gap:4px;flex:1 1 220px;font-size:14px}
     <button id="fs">전체 화면</button>
     <button id="grid" aria-pressed="false">보정 격자</button>
     <button id="back" aria-pressed="true">배경 그림</button>
+  </div>
+  <div class="row"><span>고스트 진하기 (꺼진 세그먼트가 옅게 보이는 정도, 0%면 안 보임) · <b id="ghostv"></b></span>
+    <input id="ghost" type="range" min="0" max="0.2" step="0.005" aria-label="고스트 진하기">
   </div>
   <div class="row" id="approw" hidden><span>태블릿 앱 · 화면 예약을 켜면 켜는 시각~끄는 시각 밖에는 화면이 검게 꺼짐 (길게 누르면 메뉴는 열림)</span>
     <button id="sched" aria-pressed="false">화면 예약</button>
@@ -208,7 +212,7 @@ function tint(img, color, alpha) {
 function load(src) {
   return new Promise(res => {
     const im = new Image();
-    im.onload = () => { cache[src] = { on: tint(im, S.ink, 1), ghost: tint(im, S.ink, S.ghostA), shadow: tint(im, S.ink, S.shadowA) }; res(); };
+    im.onload = () => { cache[src] = { on: tint(im, S.ink, 1), shadow: tint(im, S.ink, S.shadowA) }; res(); };
     im.onerror = () => res();
     im.src = src;
   });
@@ -219,7 +223,8 @@ function drawSeg(key, [src, x, y, sc], lit, inScene) {
   const L = level(key, lit);
   const w = t.on.width * sc, h = t.on.height * sc, l = x - w / 2, tp = y - h / 2;
   if (L > 0) { g.globalAlpha = L; g.drawImage(t.shadow, l + S.shadow[0], tp + S.shadow[1], w, h); }
-  g.globalAlpha = 1; g.drawImage(t.ghost, l, tp, w, h);
+  // 고스트: 켜진 잉크를 고스트 진하기만큼 옅게 (메뉴에서 바꿀 수 있어 미리 만들어 두지 않음)
+  if (S.ghostA > 0) { g.globalAlpha = S.ghostA; g.drawImage(t.on, l, tp, w, h); }
   // 고스트 위에 켜진 잉크를 밝기만큼 덧그림 (합성 결과가 고스트~잉크 사이)
   if (L > 0) { g.globalAlpha = L; g.drawImage(t.on, l, tp, w, h); }
   g.globalAlpha = 1;
@@ -376,6 +381,7 @@ let canStore = false;
 try { localStorage.setItem('fc-lcd-test', '1'); canStore = localStorage.getItem('fc-lcd-test') === '1'; } catch (e) {}
 try { Object.assign(st, JSON.parse(localStorage.getItem('fc-lcd') || '{}')); } catch (e) {}
 if (ONLY) st.layout = ONLY;
+if (typeof st.ghost === 'number') S.ghostA = st.ghost;
 document.getElementById('nostore').hidden = canStore;
 if (!st.start) st.start = fmt(new Date());
 const save = () => { try { localStorage.setItem('fc-lcd', JSON.stringify(st)); } catch (e) {} };
@@ -396,6 +402,7 @@ function sync() {
   if (!st.live) $('prog').value = st.prog;
   $('sched').setAttribute('aria-pressed', !!st.sched);
   $('back').setAttribute('aria-pressed', !!st.backdrop);
+  $('ghost').value = S.ghostA; $('ghostv').textContent = (S.ghostA * 100).toFixed(1) + '%';
   $('on').value = st.on || ''; $('off').value = st.off || '';
   // 앱: 세로 비율이면 세로 고정, 16:9면 가로 고정, 1:1이면 기기 방향을 따름
   const ori = st.layout === 'tall' ? 'portrait' : st.layout === 'wide' ? 'landscape' : 'any';
@@ -446,6 +453,10 @@ $('approw').hidden = !APP;
 $('fs').hidden = !!APP;   // 앱은 처음부터 전체 화면
 $('sched').onclick = () => { st.sched = !st.sched; sync(); save(); };
 $('back').onclick = () => { st.backdrop = !st.backdrop; sync(); save(); };
+$('ghost').oninput = e => { S.ghostA = st.ghost = +e.target.value; sync(); save(); };
+// 막대를 누르고 있는 동안은 메뉴를 거의 투명하게 해서 화면을 보며 맞출 수 있게
+['pointerdown', 'touchstart'].forEach(ev => $('ghost').addEventListener(ev, () => $('menu').classList.add('peek'), { passive: true }));
+['pointerup', 'pointercancel', 'touchend', 'touchcancel', 'change'].forEach(ev => $('ghost').addEventListener(ev, () => $('menu').classList.remove('peek')));
 $('on').onchange = e => { st.on = e.target.value; sync(); save(); };
 $('off').onchange = e => { st.off = e.target.value; sync(); save(); };
 $('asettings').onclick = () => { try { APP.openSettings(); } catch (e) {} };
