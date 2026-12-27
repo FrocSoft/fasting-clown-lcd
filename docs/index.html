@@ -143,8 +143,16 @@ const LAYOUTS = {
           scene: { from: [1040, 674], to: [540, 729], k: 0.815 }, frame: [115, 394, 850, 670, 32] },
   // 세로형: 갤럭시 탭 액티브3(1200×1920) 기준. 요소는 가운데 3:4 영역(area: x, y, 폭, 높이) 안에 배치. 배치 값은 임시
   tall: { w: 1200, h: 1920, area: [0, 160, 1200, 1600], day: [600, 350], time: [600, 470], bar: [120, 560], heart: [800, 588], bpm: [1018, 588],
-          scene: { from: [1040, 674], to: [600, 1160], k: 0.85 }, frame: [120, 680, 960, 960, 32] },
+          scene: { from: [1040, 674], to: [600, 1160], k: 0.85 }, frame: [120, 680, 960, 960, 32],
+          // 케이스(흑표범 입)로 보이는 범위에 맞춰 요소 전체(box)를 비율 그대로 줄여 fit 안에 넣음 (임시). fit을 지우면 원래 크기
+          box: [114, 290, 972, 1356], fit: [270, 980, 660, 770] },
 };
+// box를 fit 가운데에 맞추는 변환 [배율, x 이동, y 이동]. 반사판 배경은 그대로 화면 전체
+function fitMap() {
+  if (!LY.fit || !LY.box) return [1, 0, 0];
+  const [bx, by, bw, bh] = LY.box, [fx, fy, fw, fh] = LY.fit, k = Math.min(fw / bw, fh / bh);
+  return [k, fx + (fw - bw * k) / 2 - bx * k, fy + (fh - bh * k) / 2 - by * k];
+}
 // 그림 영역 테두리: [x, y, 폭, 높이, 모서리 반경], 항상 켜진 세그먼트로 그림
 const FRAME_W = 6;
 const BGS = {};
@@ -323,8 +331,8 @@ function drawGrid() {
     if (major && mm % 20 === 0 && mm > 0) g.fillText(mm + '', 4, y + 4);
   }
   // 요소 배치 영역 (있으면 파란 점선)
-  if (LY.area) {
-    const [ax, ay, aw, ah] = LY.area;
+  if (LY.fit || LY.area) {
+    const [ax, ay, aw, ah] = LY.fit || LY.area;
     g.strokeStyle = '#06c'; g.lineWidth = 4; g.setLineDash([16, 10]);
     g.strokeRect(ax + 2, ay + 2, aw - 4, ah - 4); g.setLineDash([]);
     g.fillStyle = '#06c';
@@ -537,6 +545,8 @@ function frame(now) {
   if (!BGS[rKey]) BGS[rKey] = reflector(LY.w, LY.h);
   if (!BGS[bgKey]) BGS[bgKey] = withBackdrop(BGS[rKey]);
   g.drawImage(BGS[bgKey], 0, 0);
+  const [fk, fx, fy] = fitMap();
+  g.setTransform(fk, 0, 0, fk, fx, fy);
   if (st.frame && LY.frame) drawFrame(LY.frame);
   drawGroup('p', PANTHER, p);
   drawGroup('c', CLOWN, p);
@@ -547,6 +557,7 @@ function frame(now) {
   phase = (phase + dt * bpm / 60) % 1;
   drawSeg('heart', [HEART[0], ...LY.heart, HEART[3]], phase < S.beatOn);
   seven('bpm', String(Math.round(bpm)).padStart(S.bpmDigits, '_'), ...LY.bpm, 64);
+  g.setTransform(1, 0, 0, 1, 0, 0);
   if (st.grid) drawGrid();
 
   const ci = Math.min(Math.floor(p * CLOWN.stages), CLOWN.stages - 1) + 1, pi = Math.min(Math.floor(p * PANTHER.stages), PANTHER.stages - 1) + 1;
