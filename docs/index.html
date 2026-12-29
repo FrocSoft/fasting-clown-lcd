@@ -142,10 +142,9 @@ const LAYOUTS = {
   square: { w: 1080, h: 1080, day: [540, 110], time: [540, 240], bar: [60, 320], heart: [800, 348], bpm: [945, 348],
           scene: { from: [1040, 674], to: [540, 729], k: 0.815 }, frame: [115, 394, 850, 670, 32] },
   // 세로형: 갤럭시 탭 액티브3(1200×1920) 기준. 요소는 가운데 3:4 영역(area: x, y, 폭, 높이) 안에 배치. 배치 값은 임시
-  tall: { w: 1200, h: 1920, area: [0, 160, 1200, 1600], day: [600, 350], time: [600, 470], bar: [120, 560], heart: [800, 588], bpm: [1018, 588],
-          scene: { from: [1040, 674], to: [600, 1160], k: 0.85 }, frame: [120, 680, 960, 960, 32],
-          // 케이스(흑표범 입)로 보이는 범위에 맞춰 요소 전체(box)를 비율 그대로 줄여 fit 안에 넣음 (임시). fit을 지우면 원래 크기
-          box: [114, 290, 972, 1356], fit: [270, 980, 660, 770] },
+  // 요소는 케이스(흑표범 입) 안쪽으로 보이는 범위 안에 둠. 위치는 스케치 기준
+  tall: { w: 1200, h: 1920, area: [76, 804, 1048, 990], heart: [780, 1117], bpm: [874, 1116], dayWord: [428, 957], day: [772, 955], time: [472, 1100],
+          art: true },
 };
 // box를 fit 가운데에 맞추는 변환 [배율, x 이동, y 이동]. 반사판 배경은 그대로 화면 전체
 function fitMap() {
@@ -193,15 +192,28 @@ const SEG = { aspect: 0.55, thick: 0.095, gap: 0.012, slant: 0.06, spacing: 0.14
 const MAP = {'0':0b1111110,'1':0b0110000,'2':0b1101101,'3':0b1111001,'4':0b0110011,'5':0b1011011,
   '6':0b1011111,'7':0b1110000,'8':0b1111111,'9':0b1111011,'-':0b0000001,' ':0,'_':0,'A':0b1110111,'D':0b0111101,'Y':0b0111011};
 
-// 세그먼트 그림: [파일, x, y, scale, 켜지는 단계 목록]
-const CLOWN = { stages: 5, segs: [
-  ['art/clown_temp.png', 960, 780, 0.5, [0]], ['art/clown_temp.png', 960, 780, 0.5, [1]],
-  ['art/clown_temp2.png', 960, 780, 0.5, [2]], ['art/clown_temp2.png', 960, 780, 0.5, [3]],
-  ['art/clown_temp2.png', 960, 780, 0.5, [4]] ] };
-const PANTHER = { stages: 3, segs: [
-  ['art/panther_far.png', 1486, 540, 0.869, [0]], ['art/panther_mid.png', 1329, 619, 0.869, [1]],
-  ['art/panther_leap.png', 795, 570, 0.869, [2]] ] };
-const HEART = ['art/heart.svg', 1560, 110, 0.4];
+// 세그먼트 그림: [이름, [파일, 가운데 x, 가운데 y, 배율], 켜지는 조건]. 조건이 없으면 늘 켜짐
+// 흑표범은 한 마리: 한 자리에 나타나 소리 표시가 몇 번 깜빡인 뒤 다음 자리로 넘어감. 시간(초), 횟수, 순서는 임시
+const CAT = { wait: 0.7, on: 0.4, off: 0.35, times: 3, rest: 0.8, order: ['cat_l', 'cat_r', 'cat_crouch', 'cat_lie', 'cat_walk'] };
+const catAt = t => {
+  const beat = CAT.on + CAT.off, stay = CAT.wait + beat * CAT.times + CAT.rest, k = t % stay - CAT.wait;
+  return { at: CAT.order[Math.floor(t / stay) % CAT.order.length], roar: k >= 0 && k < beat * CAT.times && k % beat < CAT.on };
+};
+const ART = [
+  ['hero', ['art/hero.svg', 600.8, 1386.3, 0.47]],
+  ['cat_l', ['art/cat_l.svg', 358.5, 1381.9, 0.45], c => c.at === 'cat_l'],
+  ['roar_l', ['art/roar_l.svg', 480, 1256, 0.38], c => c.at === 'cat_l' && c.roar],
+  ['cat_r', ['art/cat_r.svg', 850.0, 1396.3, 0.44], c => c.at === 'cat_r'],
+  ['roar_r', ['art/roar_r.svg', 717, 1312, 0.34], c => c.at === 'cat_r' && c.roar],
+  ['cat_crouch', ['art/cat_crouch.svg', 853.4, 1629.0, 0.37], c => c.at === 'cat_crouch'],
+  ['roar_crouch', ['art/roar_crouch.svg', 722, 1622, 0.27], c => c.at === 'cat_crouch' && c.roar],
+  ['cat_lie', ['art/cat_lie.svg', 610.6, 1640.2, 0.34], c => c.at === 'cat_lie'],
+  ['roar_lie', ['art/roar_lie.svg', 502, 1562, 0.31], c => c.at === 'cat_lie' && c.roar],
+  ['cat_walk', ['art/cat_walk.svg', 337.5, 1624.5, 0.37], c => c.at === 'cat_walk'],
+  ['roar_walk', ['art/roar_walk.svg', 489, 1622, 0.28], c => c.at === 'cat_walk' && c.roar],
+];
+const HEART = ['art/heart_o.svg', 0, 0, 0.18];
+const DAYWORD = ['art/day.svg', 0, 0, 0.845];
 
 const cv = document.getElementById('cv'), g = cv.getContext('2d');
 const $ = id => document.getElementById(id);
@@ -227,7 +239,6 @@ function load(src) {
 }
 function drawSeg(key, [src, x, y, sc], lit, inScene) {
   const t = cache[src]; if (!t) return;
-  if (inScene) { [x, y] = sceneXY(x, y); sc *= LY.scene.k; }
   const L = level(key, lit);
   const w = t.on.width * sc, h = t.on.height * sc, l = x - w / 2, tp = y - h / 2;
   if (L > 0) { g.globalAlpha = L; g.drawImage(t.shadow, l + S.shadow[0], tp + S.shadow[1], w, h); }
@@ -237,11 +248,6 @@ function drawSeg(key, [src, x, y, sc], lit, inScene) {
   if (L > 0) { g.globalAlpha = L; g.drawImage(t.on, l, tp, w, h); }
   g.globalAlpha = 1;
 }
-function drawGroup(name, grp, p) {
-  const idx = Math.min(Math.floor(p * grp.stages), grp.stages - 1);
-  grp.segs.forEach((s, i) => drawSeg(name + i, s, s[4].includes(idx), true));
-}
-
 // ---- 7세그먼트 ----
 function textWidth(t, h) {
   const w = h * SEG.aspect, sp = h * SEG.spacing; let tot = 0;
@@ -395,7 +401,7 @@ if (!st.start) st.start = fmt(new Date());
 const save = () => { try { localStorage.setItem('fc-lcd', JSON.stringify(st)); } catch (e) {} };
 save();
 
-const cuts = [...new Set([0, 1, ...[CLOWN.stages, PANTHER.stages].reduce((acc, n) => acc.concat(Array.from({length: n - 1}, (_, i) => +((i + 1) / n).toFixed(4))), [])])].sort((a, b) => a - b);
+const cuts = [0, .25, .5, .75, 1];
 const points = cuts.slice(0, -1).map((c, i) => (c + cuts[i + 1]) / 2);
 
 function sync() {
@@ -548,23 +554,22 @@ function frame(now) {
   const [fk, fx, fy] = fitMap();
   g.setTransform(fk, 0, 0, fk, fx, fy);
   if (st.frame && LY.frame) drawFrame(LY.frame);
-  drawGroup('p', PANTHER, p);
-  drawGroup('c', CLOWN, p);
-  seven('day', 'DAY - ' + String(Math.floor(sec / 86400)).padStart(S.dayDigits, '_'), ...LY.day, 110);
-  seven('time', `${pad(Math.floor(sec % 86400 / 3600))}:${pad(Math.floor(sec % 3600 / 60))}:${pad(sec % 60)}`, ...LY.time, 64);
-  bar(...LY.bar, S.hunger[0] + (S.hunger[1] - S.hunger[0]) * p);
+  const cat = catAt(now / 1000);
+  for (const [name, seg, lit] of ART) drawSeg(name, seg, lit ? lit(cat) : true);
+  drawSeg('dayword', [DAYWORD[0], ...LY.dayWord, DAYWORD[3]], true);
+  seven('day', String(Math.floor(sec / 86400)).padStart(S.dayDigits, '0'), ...LY.day, 150);
+  seven('time', `${pad(Math.floor(sec % 86400 / 3600))}:${pad(Math.floor(sec % 3600 / 60))}:${pad(sec % 60)}`, ...LY.time, 88);
   const bpm = S.bpm[0] + (S.bpm[1] - S.bpm[0]) * p;
   phase = (phase + dt * bpm / 60) % 1;
   drawSeg('heart', [HEART[0], ...LY.heart, HEART[3]], phase < S.beatOn);
-  seven('bpm', String(Math.round(bpm)).padStart(S.bpmDigits, '_'), ...LY.bpm, 64);
+  seven('bpm', String(Math.round(bpm)).padStart(S.bpmDigits, '_'), ...LY.bpm, 56);
   g.setTransform(1, 0, 0, 1, 0, 0);
   if (st.grid) drawGrid();
 
-  const ci = Math.min(Math.floor(p * CLOWN.stages), CLOWN.stages - 1) + 1, pi = Math.min(Math.floor(p * PANTHER.stages), PANTHER.stages - 1) + 1;
-  $('info').textContent = `진행률 ${(p * 100).toFixed(1)}% · 광대 ${ci}/${CLOWN.stages} · 흑표범 ${pi}/${PANTHER.stages}${st.live ? '' : ' · 미리보기'}`;
+  $('info').textContent = `진행률 ${(p * 100).toFixed(1)}%${st.live ? '' : ' · 미리보기'}`;
   requestAnimationFrame(frame);
 }
-Promise.all([...CLOWN.segs, ...PANTHER.segs, HEART].map(s => s[0]).filter((v, i, a) => a.indexOf(v) === i).map(load).concat(backReady))
+Promise.all([...ART.map(a => a[1]), HEART, DAYWORD].map(s => s[0]).filter((v, i, a) => a.indexOf(v) === i).map(load).concat(backReady))
   .then(() => { $('back').hidden = !backImg; requestAnimationFrame(frame); });
 }
 </script>
