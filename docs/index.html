@@ -84,6 +84,10 @@ label{display:grid;gap:4px;flex:1 1 220px;font-size:14px}
     <button id="asettings">안드로이드 설정</button>
     <button id="ahome">홈 앱 바꾸기</button>
   </div>
+  <div class="row" id="uprow" hidden><span>새 화면 · 받을 때만 와이파이가 필요함 · 지금 화면: <b>2026-12-31 19:35</b></span>
+    <button id="update">새 화면 받기</button>
+    <span id="upmsg" role="status"></span>
+  </div>
   <button id="close">닫기</button>
  </div>
 </div>
@@ -437,12 +441,12 @@ let st = { live: true, prog: 0, start: CONFIG.start || null, end: CONFIG.end, la
            sched: false, on: '10:00', off: '18:00', backdrop: true, sound: true };
 let canStore = false;
 try { localStorage.setItem('fc-lcd-test', '1'); canStore = localStorage.getItem('fc-lcd-test') === '1'; } catch (e) {}
-try { Object.assign(st, JSON.parse(localStorage.getItem('fc-lcd') || '{}')); } catch (e) {}
+try { Object.assign(st, JSON.parse((APP && APP.loadSettings && APP.loadSettings()) || localStorage.getItem('fc-lcd') || '{}')); } catch (e) {}
 if (ONLY) st.layout = ONLY;
 if (typeof st.ghost === 'number') S.ghostA = st.ghost;
 document.getElementById('nostore').hidden = canStore;
 if (!st.start) st.start = fmt(new Date());
-const save = () => { try { localStorage.setItem('fc-lcd', JSON.stringify(st)); } catch (e) {} };
+const save = () => { const j = JSON.stringify(st); try { localStorage.setItem('fc-lcd', j); } catch (e) {} try { if (APP && APP.saveSettings) APP.saveSettings(j); } catch (e) {} };
 save();
 
 const cuts = [0, .25, .5, .75, 1];
@@ -510,6 +514,12 @@ $('reset').onclick = () => { st.start = fmt(new Date()); sync(); save(); };
 $('approw').hidden = !APP;
 $('fs').hidden = !!APP;   // 앱은 처음부터 전체 화면
 $('sched').onclick = () => { st.sched = !st.sched; sync(); save(); };
+// 새 화면 받기: 새것이면 앱이 바로 바꿔서 띄우고, 아니면 lcdUpdate로 결과를 알려줌
+$('uprow').hidden = !(APP && APP.update);
+$('update').onclick = () => { $('update').disabled = true; $('upmsg').textContent = '받는 중…'; APP.update(); };
+window.lcdUpdate = r => { $('update').disabled = false; $('upmsg').textContent = r === 'same' ? '이미 최신 화면이에요' : '받지 못했어요. 와이파이를 확인하고 다시 눌러주세요'; };
+let told = false;
+const ready = () => { if (!told) { told = true; if (window.LcdApp && LcdApp.ready) LcdApp.ready(); } };   // 화면이 실제로 그려졌다고 앱에 알림
 $('sound').onclick = () => { st.sound = !st.sound; sync(); save(); appSound(); };
 $('back').onclick = () => { st.backdrop = !st.backdrop; sync(); save(); };
 $('ghost').oninput = e => { S.ghostA = st.ghost = +e.target.value; sync(); save(); };
@@ -603,7 +613,7 @@ appSound();
 let was = {};
 let phase = 0, last = performance.now();
 function frame(now) {
-  if (sleeping) { last = now; requestAnimationFrame(frame); return; }
+  if (sleeping) { last = now; ready(); requestAnimationFrame(frame); return; }
   const dt = Math.min((now - last) / 1000, .25); last = now; DT = dt;
   const s0 = parseLocal(st.start), e0 = parseLocal(st.end), span = Math.max(e0 - s0, 1000);
   let p, elapsed;
@@ -641,6 +651,7 @@ function frame(now) {
   if (st.grid) drawGrid();
 
   $('info').textContent = `진행률 ${(p * 100).toFixed(1)}%${st.live ? '' : ' · 미리보기'}`;
+  ready();
   requestAnimationFrame(frame);
 }
 Promise.all([...ART.map(a => a[1]), HEART, DAYWORD].map(s => s[0]).filter((v, i, a) => a.indexOf(v) === i).map(load).concat(backReady))
