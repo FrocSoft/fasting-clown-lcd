@@ -77,6 +77,7 @@ label{display:grid;gap:4px;flex:1 1 220px;font-size:14px}
     <input id="ghost" type="range" min="0" max="0.2" step="0.005" aria-label="고스트 진하기">
   </div>
   <div class="row" id="approw" hidden><span>태블릿 앱 · 화면 예약을 켜면 켜는 시각~끄는 시각 밖에는 화면이 검게 꺼짐 (길게 누르면 메뉴는 열림)</span>
+    <button id="sound" aria-pressed="true">소리</button>
     <button id="sched" aria-pressed="false">화면 예약</button>
     <label>켜는 시각 <input id="on" type="time"></label>
     <label>끄는 시각 <input id="off" type="time"></label>
@@ -90,7 +91,7 @@ label{display:grid;gap:4px;flex:1 1 220px;font-size:14px}
 {
 // ---- Godot 씬과 같은 값 ----
 const S = {
-  bg: '#c2c7ba', ink: 'rgb(33,36,41)', ghostA: 0.06, shadowA: 0.12, shadow: [4, 5],
+  bg: '#c2c7ba', ink: 'rgb(33,36,41)', ghostA: 0.06, shadowA: 0.2, shadow: [4, 5],
   dayDigits: 3, hunger: [0, 1], bpm: [72, 40], beatOn: 0.3, bpmDigits: 3,
   rise: 0.08, fall: 0.22,                      // 세그먼트 반응 시간(초)
   grain: 0.035, blotch: 0.03, vignette: 0.12,  // 반사판 질감
@@ -114,14 +115,13 @@ const inkA = l => `rgba(33,36,41,${S.ghostA + (1 - S.ghostA) * l})`;
 const shA = l => `rgba(33,36,41,${S.shadowA * l})`;
 
 // ---- 반사판 질감: 한 번만 그려 두는 바탕 ----
-function reflector(W, H) {
+function reflector(W, H, base = [0.76, 0.78, 0.73]) {
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d'), img = x.createImageData(W, H), d = img.data;
   const hash = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
   const vn = (px, py) => { const i = Math.floor(px), j = Math.floor(py), f = px - i, g2 = py - j, u = f * f * (3 - 2 * f), w = g2 * g2 * (3 - 2 * g2);
     const a = hash(i, j), b = hash(i + 1, j), cc = hash(i, j + 1), e = hash(i + 1, j + 1);
     return (a + (b - a) * u) + ((cc + (e - cc) * u) - (a + (b - a) * u)) * w; };
-  const base = [0.76, 0.78, 0.73];
   for (let y = 0; y < H; y++) for (let X = 0; X < W; X++) {
     const gr = hash(Math.floor(X / 1.5), Math.floor(y / 1.5)) - 0.5;
     const bl = vn(X / 260, y / 260) * 0.6 + vn(X / 90, y / 90) * 0.4 - 0.5;
@@ -142,8 +142,9 @@ const LAYOUTS = {
   square: { w: 1080, h: 1080, day: [540, 110], time: [540, 240], bar: [60, 320], heart: [800, 348], bpm: [945, 348],
           scene: { from: [1040, 674], to: [540, 729], k: 0.815 }, frame: [115, 394, 850, 670, 32] },
   // 세로형: 갤럭시 탭 액티브3(1200×1920) 기준. 요소는 가운데 3:4 영역(area: x, y, 폭, 높이) 안에 배치. 배치 값은 임시
-  // 요소는 케이스(흑표범 입) 안쪽으로 보이는 범위 안에 둠. 위치는 스케치 기준
-  tall: { w: 1200, h: 1920, area: [76, 804, 1048, 990], heart: [780, 1117], bpm: [874, 1116], dayWord: [428, 957], day: [772, 955], time: [472, 1100],
+  // 줄마다 왼쪽 끝 264, 오른쪽 끝 936, 가운데 600에 맞춤. 맨 아랫줄만 양쪽으로 똑같이 넓혀 240~960 (이빨 뒤로 들어감)
+  tall: { w: 1200, h: 1920, area: [76, 804, 1048, 990], heart: [737.8, 1069.6], bpm: [807.9, 1068.8], dayWord: [460.7, 949.6], day: [736.3, 948.9], time: [495.7, 1056.9],
+          rule: [349.7, 1109.0, 500.6, 6.0],   // 시간 아래 가로선: [x, y, 길이, 굵기]. 굵기는 시간 숫자 획과 같게, 간격은 DAY와 시간 사이와 같게
           art: true },
 };
 // box를 fit 가운데에 맞추는 변환 [배율, x 이동, y 이동]. 반사판 배경은 그대로 화면 전체
@@ -160,7 +161,7 @@ let LY = LAYOUTS.wide;
 // ---- 배경 그림: 실제 LCD 게임기처럼 반사판에 인쇄된 고정 그림 (켜짐/꺼짐 없음, 세그먼트 아래) ----
 // src: 그림 파일 (비우면 배경 없음, 메뉴 버튼도 숨김). fit: 'area'(세로형의 3:4 영역, 영역이 없는 비율은 화면 전체) | 'canvas'(화면 전체) | 'frame'(테두리 안)
 // blend: 반사판과 섞는 방식(multiply = 인쇄처럼 반사판 결이 비침), alpha: 농도. fit·alpha 값은 임시
-const BACKDROP = { src: '', fit: 'canvas', blend: 'multiply', alpha: 0.85 };
+const BACKDROP = { src: 'art/bars.webp', fit: 'canvas', blend: 'multiply', alpha: 1 };
 let backImg = null;
 function backRect() {
   if (BACKDROP.fit === 'frame' && LY.frame) return LY.frame.slice(0, 4);
@@ -193,27 +194,69 @@ const MAP = {'0':0b1111110,'1':0b0110000,'2':0b1101101,'3':0b1111001,'4':0b01100
   '6':0b1011111,'7':0b1110000,'8':0b1111111,'9':0b1111011,'-':0b0000001,' ':0,'_':0,'A':0b1110111,'D':0b0111101,'Y':0b0111011};
 
 // 세그먼트 그림: [이름, [파일, 가운데 x, 가운데 y, 배율], 켜지는 조건]. 조건이 없으면 늘 켜짐
-// 흑표범은 한 마리: 한 자리에 나타나 소리 표시가 몇 번 깜빡인 뒤 다음 자리로 넘어감. 시간(초), 횟수, 순서는 임시
-const CAT = { wait: 0.7, on: 0.4, off: 0.35, times: 3, rest: 0.8, order: ['cat_l', 'cat_r', 'cat_crouch', 'cat_lie', 'cat_walk'] };
+// 흑표범은 한 마리: 한 번에 한 자세만 켜짐. 머무는 시간, 우는 횟수, 꼬리는 매번 무작위
+// 오른쪽에서 울다가 시계 방향으로 한 바퀴: 기어감 → 왼쪽 아래(머리 두 개) → 왼쪽 위 → 뛰어넘음 → 내려옴 → 다시 오른쪽
+const CAT = { roars: [1, 1, 2, 2, 3], idle: [0.4, 1.4], on: [0.22, 0.55], off: [0.18, 0.5], move: [0.45, 0.75], step: [0.2, 0.32], walk: [2, 4], wait: [0.5, 1.4], poses: [2, 5], tail: 0.5 };
+let catList = [], catEnd = 0;
+const rnd = ([a, b]) => a + Math.random() * (b - a), odds = p => Math.random() < p, pickOf = a => a[Math.floor(Math.random() * a.length)];
+// 한 바퀴를 짧은 장면들로 만들어 이어 붙임 (값은 임시)
+function catStay() {
+  let tail = odds(0.5);
+  const add = (at, d, o) => { catEnd += d; catList.push({ end: catEnd, at, roar: false, turn: false, step: false, dust: 0, tail, ...o }); if (odds(CAT.tail)) tail = !tail; };
+  const roar = (at, n, o) => { for (let i = 0; i < n; i++) { add(at, rnd(CAT.on), { ...o, roar: true }); add(at, rnd(CAT.off), o); } };
+  const walk = (at, n) => { for (let i = 0; i < n; i++) { add(at, rnd(CAT.step)); add(at, rnd(CAT.step), { step: true }); } };   // 다리를 모았다가 펼침
+  let low = odds(0.5);
+  for (let i = Math.round(rnd(CAT.poses)); i > 0; i--) { const at = low ? 'my_low' : 'my_up'; add(at, rnd(CAT.idle)); if (odds(0.75)) roar(at, pickOf(CAT.roars)); low = !low; }
+  walk('crawl', Math.round(rnd(CAT.walk)));
+  add('lowl', rnd(CAT.wait));
+  if (odds(0.7)) { add('lowl', rnd(CAT.idle), { turn: true }); roar('lowl', pickOf(CAT.roars), { turn: true }); if (odds(0.5)) add('lowl', rnd(CAT.idle)); }
+  add('upl', rnd(CAT.wait)); walk('upl', odds(0.5) ? 2 : 1);
+  for (const dust of [0, 1, 2, 3]) add('leap', rnd(CAT.step), { dust });   // 먼지는 표범 가까이부터 차례로
+  walk('dive', 1);
+}
 const catAt = t => {
-  const beat = CAT.on + CAT.off, stay = CAT.wait + beat * CAT.times + CAT.rest, k = t % stay - CAT.wait;
-  return { at: CAT.order[Math.floor(t / stay) % CAT.order.length], roar: k >= 0 && k < beat * CAT.times && k % beat < CAT.on };
+  if (t > catEnd + 60 || (catList[0] && t < catList[0].end - 60)) { catList = []; catEnd = t; }   // 오래 멈췄다 돌아오면 지금부터 새로
+  while (catList[0] && catList[0].end <= t) catList.shift();
+  while (!catList.length) { catStay(); while (catList[0] && catList[0].end <= t) catList.shift(); }
+  return catList[0];
 };
+// 작가 그림(my_): 엉덩이와 뒷다리는 같이 쓰고 선 자세(up)와 엎드린 자세(low)가 번갈아 켜짐. 울 때 턱 조각이, 때때로 꼬리 조각이 바뀜
+const MY = c => c.at === 'my_up' || c.at === 'my_low';
 const ART = [
-  ['hero', ['art/hero.svg', 600.8, 1386.3, 0.47]],
-  ['cat_l', ['art/cat_l.svg', 358.5, 1381.9, 0.45], c => c.at === 'cat_l'],
-  ['roar_l', ['art/roar_l.svg', 480, 1256, 0.38], c => c.at === 'cat_l' && c.roar],
-  ['cat_r', ['art/cat_r.svg', 850.0, 1396.3, 0.44], c => c.at === 'cat_r'],
-  ['roar_r', ['art/roar_r.svg', 717, 1312, 0.34], c => c.at === 'cat_r' && c.roar],
-  ['cat_crouch', ['art/cat_crouch.svg', 853.4, 1629.0, 0.37], c => c.at === 'cat_crouch'],
-  ['roar_crouch', ['art/roar_crouch.svg', 722, 1622, 0.27], c => c.at === 'cat_crouch' && c.roar],
-  ['cat_lie', ['art/cat_lie.svg', 610.6, 1640.2, 0.34], c => c.at === 'cat_lie'],
-  ['roar_lie', ['art/roar_lie.svg', 502, 1562, 0.31], c => c.at === 'cat_lie' && c.roar],
-  ['cat_walk', ['art/cat_walk.svg', 337.5, 1624.5, 0.37], c => c.at === 'cat_walk'],
-  ['roar_walk', ['art/roar_walk.svg', 489, 1622, 0.28], c => c.at === 'cat_walk' && c.roar],
+  ['hero', ['art/hero2.svg', 596.2, 1442.4, 0.480]],
+  ['my_hip', ['art/my_hip.svg', 911.1, 1651.7, 0.5891], c => MY(c)],
+  ['my_up', ['art/my_up.svg', 869.9, 1515.9, 0.5891], c => c.at === 'my_up'],
+  ['my_up_shut', ['art/my_up_shut.svg', 823.7, 1495.3, 0.5891], c => c.at === 'my_up' && !c.roar],
+  ['my_up_open', ['art/my_up_open.svg', 830.4, 1510.9, 0.5891], c => c.at === 'my_up' && c.roar],
+  ['my_up_roar', ['art/my_up_roar.svg', 770.1, 1486.2, 0.5891], c => c.at === 'my_up' && c.roar],
+  ['my_low', ['art/my_low.svg', 803.3, 1664.4, 0.5891], c => c.at === 'my_low'],
+  ['my_low_shut', ['art/my_low_shut.svg', 752.1, 1650.0, 0.5891], c => c.at === 'my_low' && !c.roar],
+  ['my_low_open', ['art/my_low_open.svg', 758.6, 1665.3, 0.5891], c => c.at === 'my_low' && c.roar],
+  ['my_low_roar', ['art/my_low_roar.svg', 698.5, 1641.1, 0.5891], c => c.at === 'my_low' && c.roar],
+  ['my_tail1', ['art/my_tail1.svg', 993.3, 1596.7, 0.5891], c => MY(c) && !c.tail],
+  ['my_tail2', ['art/my_tail2.svg', 965.0, 1535.7, 0.5891], c => MY(c) && c.tail],
+  ['crawl', ['art/crawl.svg', 526.1, 1644.5, 0.48], c => c.at === 'crawl'],
+  ['crawl_in', ['art/crawl_in.svg', 544.3, 1712.2, 0.48], c => c.at === 'crawl' && !c.step],
+  ['crawl_out', ['art/crawl_out.svg', 571.2, 1699.7, 0.48], c => c.at === 'crawl' && c.step],
+  ['leap', ['art/leap.svg', 597.6, 1223.5, 0.48], c => c.at === 'leap'],
+  ['leap_dust1', ['art/leap_dust1.svg', 430.1, 1177.0, 0.48], c => c.at === 'leap' && c.dust >= 1],
+  ['leap_dust2', ['art/leap_dust2.svg', 369.6, 1183.7, 0.48], c => c.at === 'leap' && c.dust >= 2],
+  ['leap_dust3', ['art/leap_dust3.svg', 308.6, 1212.0, 0.48], c => c.at === 'leap' && c.dust >= 3],
+  ['dive', ['art/dive.svg', 839.5, 1298.9, 0.48], c => c.at === 'dive'],
+  ['dive_in', ['art/dive_in.svg', 911.0, 1259.5, 0.48], c => c.at === 'dive' && !c.step],
+  ['dive_out', ['art/dive_out.svg', 903.8, 1205.3, 0.48], c => c.at === 'dive' && c.step],
+  ['upl', ['art/upl.svg', 363.8, 1353.6, 0.48], c => c.at === 'upl'],
+  ['upl_in', ['art/upl_in.svg', 329.8, 1403.0, 0.48], c => c.at === 'upl' && !c.step],
+  ['upl_out', ['art/upl_out.svg', 332.6, 1407.4, 0.48], c => c.at === 'upl' && c.step],
+  ['lowl', ['art/lowl.svg', 322.1, 1647.4, 0.48], c => c.at === 'lowl'],
+  ['lowl_headl', ['art/lowl_headl.svg', 251.0, 1545.1, 0.48], c => c.at === 'lowl' && !c.turn],
+  ['lowl_headr', ['art/lowl_headr.svg', 365.8, 1543.7, 0.48], c => c.at === 'lowl' && c.turn],
+  ['lowl_shut', ['art/lowl_shut.svg', 393.6, 1562.9, 0.48], c => c.at === 'lowl' && c.turn && !c.roar],
+  ['lowl_open', ['art/lowl_open.svg', 387.8, 1578.2, 0.48], c => c.at === 'lowl' && c.turn && c.roar],
+  ['lowl_roar', ['art/lowl_roar.svg', 445.9, 1537.4, 0.48], c => c.at === 'lowl' && c.roar],
 ];
-const HEART = ['art/heart_o.svg', 0, 0, 0.18];
-const DAYWORD = ['art/day.svg', 0, 0, 0.845];
+const HEART = ['art/heart_o.svg', 0, 0, 0.1341];
+const DAYWORD = ['art/day.svg', 0, 0, 0.6295];
 
 const cv = document.getElementById('cv'), g = cv.getContext('2d');
 const $ = id => document.getElementById(id);
@@ -237,15 +280,16 @@ function load(src) {
     im.src = src;
   });
 }
-function drawSeg(key, [src, x, y, sc], lit, inScene) {
+function drawSeg(key, [src, x, y, sc, flip], lit, inScene) {
   const t = cache[src]; if (!t) return;
   const L = level(key, lit);
   const w = t.on.width * sc, h = t.on.height * sc, l = x - w / 2, tp = y - h / 2;
-  if (L > 0) { g.globalAlpha = L; g.drawImage(t.shadow, l + S.shadow[0], tp + S.shadow[1], w, h); }
+  const put = (im, a, b) => { if (!flip) return g.drawImage(im, a, b, w, h); g.save(); g.translate(a + w, b); g.scale(-1, 1); g.drawImage(im, 0, 0, w, h); g.restore(); };
+  if (L > 0) { g.globalAlpha = L; put(t.shadow, l + S.shadow[0], tp + S.shadow[1]); }
   // 고스트: 켜진 잉크를 고스트 진하기만큼 옅게 (메뉴에서 바꿀 수 있어 미리 만들어 두지 않음)
-  if (S.ghostA > 0) { g.globalAlpha = S.ghostA; g.drawImage(t.on, l, tp, w, h); }
+  if (S.ghostA > 0) { g.globalAlpha = S.ghostA; put(t.on, l, tp); }
   // 고스트 위에 켜진 잉크를 밝기만큼 덧그림 (합성 결과가 고스트~잉크 사이)
-  if (L > 0) { g.globalAlpha = L; g.drawImage(t.on, l, tp, w, h); }
+  if (L > 0) { g.globalAlpha = L; put(t.on, l, tp); }
   g.globalAlpha = 1;
 }
 // ---- 7세그먼트 ----
@@ -390,7 +434,7 @@ const APP = window.LcdApp || null;
 const ONLY = 'tall';
 const CONFIG = { start: '', end: '2027-01-31T18:00:00', layout: ONLY || (APP ? 'tall' : 'wide'), frame: true };
 let st = { live: true, prog: 0, start: CONFIG.start || null, end: CONFIG.end, layout: CONFIG.layout, frame: CONFIG.frame,
-           sched: false, on: '10:00', off: '18:00', backdrop: true };
+           sched: false, on: '10:00', off: '18:00', backdrop: true, sound: true };
 let canStore = false;
 try { localStorage.setItem('fc-lcd-test', '1'); canStore = localStorage.getItem('fc-lcd-test') === '1'; } catch (e) {}
 try { Object.assign(st, JSON.parse(localStorage.getItem('fc-lcd') || '{}')); } catch (e) {}
@@ -415,7 +459,7 @@ function sync() {
   $('start').value = st.start; $('end').value = st.end;
   if (!st.live) $('prog').value = st.prog;
   $('sched').setAttribute('aria-pressed', !!st.sched);
-  $('back').setAttribute('aria-pressed', !!st.backdrop);
+  $('back').setAttribute('aria-pressed', !!st.backdrop); $('sound').setAttribute('aria-pressed', !!st.sound);
   $('ghost').value = S.ghostA; $('ghostv').textContent = (S.ghostA * 100).toFixed(1) + '%';
   $('on').value = st.on || ''; $('off').value = st.off || '';
   // 앱: 세로 비율이면 세로 고정, 16:9면 가로 고정, 1:1이면 기기 방향을 따름
@@ -466,6 +510,7 @@ $('reset').onclick = () => { st.start = fmt(new Date()); sync(); save(); };
 $('approw').hidden = !APP;
 $('fs').hidden = !!APP;   // 앱은 처음부터 전체 화면
 $('sched').onclick = () => { st.sched = !st.sched; sync(); save(); };
+$('sound').onclick = () => { st.sound = !st.sound; sync(); save(); appSound(); };
 $('back').onclick = () => { st.backdrop = !st.backdrop; sync(); save(); };
 $('ghost').oninput = e => { S.ghostA = st.ghost = +e.target.value; sync(); save(); };
 // 막대를 누르고 있는 동안은 메뉴를 거의 투명하게 해서 화면을 보며 맞출 수 있게
@@ -536,6 +581,26 @@ addEventListener('keydown', e => {
 sync();
 
 // ---- 그리기 ----
+// 소리 (임시): 옛 게임기의 압전 부저처럼 네모파 한 음씩. 한 번에 한 음만 남. 하루 멜로디 말고는 시계용 수정(32768Hz)을 나눈 음을 씀
+const SFX = {
+  tone(c, out, t, f, len, v) { const o = c.createOscillator(), a = c.createGain(); o.type = 'square'; for (let i = 0; i < f.length; i++) o.frequency.setValueAtTime(f[i], t + len * i / f.length); a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(v, t + .002); a.gain.setValueAtTime(v, t + len - .004); a.gain.linearRampToValueAtTime(0, t + len); o.connect(a).connect(out); o.start(t); o.stop(t + len + .01); },
+  // 얇은 금속판이라 낮은 소리는 거의 안 나고 3~4kHz가 튐
+  buzzer(c, out) { const h = c.createBiquadFilter(), p = c.createBiquadFilter(), l = c.createBiquadFilter(); h.type = 'highpass'; h.frequency.value = 700; p.type = 'peaking'; p.frequency.value = 3400; p.Q.value = 1.6; p.gain.value = 9; l.type = 'lowpass'; l.frequency.value = 7500; h.connect(p).connect(l).connect(out); return h; },
+  roar: (c, o, t) => SFX.tone(c, o, t, Array.from({ length: 22 }, (_, i) => i % 2 ? 512 : 1024 - i * 14), .32, .30),   // 표범 울음: 두 음을 빠르게 오가는 거친 소리
+  move: (c, o, t) => { SFX.tone(c, o, t, [1024], .035, .22); SFX.tone(c, o, t + .07, [1024], .035, .22); },           // 자리 옮김: 짧게 두 번
+  beat: (c, o, t) => SFX.tone(c, o, t, [2048], .03, .10),    // 심장
+  hour: (c, o, t) => { SFX.tone(c, o, t, [2048], .09, .26); SFX.tone(c, o, t + .18, [2048], .09, .26); },             // 단식 1시간이 찰 때: 전자시계 정각음처럼 두 번
+  // 단식 하루가 찰 때 (약 1.4초): 도미솔도 두 번 올라간 뒤 높은 도가 떨리며 끝남
+  day: (c, o, t) => { [1047, 1319, 1568, 2093, 1319, 1568, 2093, 2637].forEach((f, i) => SFX.tone(c, o, t + i * .1, [f], .085, .26)); SFX.tone(c, o, t + .84, Array.from({ length: 14 }, (_, i) => i % 2 ? 2637 : 3136), .5, .26); },
+  tick: (c, o, t) => SFX.tone(c, o, t, [4096], .008, .10),   // 초
+};
+const snd = window.LCD_SOUND = { ctx: null, on: false, vol: .5, use: { day: true, hour: true, roar: false, move: false, beat: false, tick: false }, SFX,
+  async set(on) { snd.on = on; if (on && !snd.ctx) { const c = snd.ctx = new AudioContext(); snd.gain = c.createGain(); snd.gain.connect(c.destination); snd.in = SFX.buzzer(c, snd.gain); snd.level(snd.vol); } if (snd.ctx) await (on ? snd.ctx.resume() : snd.ctx.suspend()); },
+  level(v) { snd.vol = v; if (snd.gain) snd.gain.gain.value = v * v * 2; },
+  play(k) { if (snd.on && snd.use[k] && snd.ctx?.state === 'running') { SFX[k](snd.ctx, snd.in, snd.ctx.currentTime + .01); snd.count = (snd.count || 0) + 1; } } };
+function appSound() { if (window.LcdApp) snd.set(!!st.sound).catch(() => {}); }
+appSound();
+let was = {};
 let phase = 0, last = performance.now();
 function frame(now) {
   if (sleeping) { last = now; requestAnimationFrame(frame); return; }
@@ -548,21 +613,30 @@ function frame(now) {
 
   const back = st.backdrop && backImg;
   const rKey = LY.w + 'x' + LY.h, bgKey = rKey + (back ? '+b' : '');
-  if (!BGS[rKey]) BGS[rKey] = reflector(LY.w, LY.h);
-  if (!BGS[bgKey]) BGS[bgKey] = withBackdrop(BGS[rKey]);
+  if (!back && !BGS[rKey]) BGS[rKey] = reflector(LY.w, LY.h);
+  if (!BGS[bgKey]) BGS[bgKey] = withBackdrop(reflector(LY.w, LY.h, [0.93, 0.94, 0.89]));
   g.drawImage(BGS[bgKey], 0, 0);
   const [fk, fx, fy] = fitMap();
   g.setTransform(fk, 0, 0, fk, fx, fy);
   if (st.frame && LY.frame) drawFrame(LY.frame);
   const cat = catAt(now / 1000);
+  if (was.at && was.at !== cat.at) snd.play('move'); if (cat.roar && !was.roar) snd.play('roar'); if (was.sec !== undefined && was.sec !== sec) snd.play('tick');
+  // 하루나 1시간이 막 찼을 때만. 하루가 찰 때는 하루 소리만. 화면 예약으로 꺼져 있던 동안 지난 시각은 울리지 않음
+  if (st.live && was.sec !== undefined && Math.floor(sec / 3600) > Math.floor(was.sec / 3600) && sec % 3600 < 3) snd.play(sec % 86400 < 3 && snd.use.day ? 'day' : 'hour');
+  was = { ...cat, sec };
   for (const [name, seg, lit] of ART) drawSeg(name, seg, lit ? lit(cat) : true);
+  if (LY.rule) {   // 늘 켜져 있는 선. 그림자를 먼저
+    const [x, y, w, h] = LY.rule;
+    g.fillStyle = shA(1); g.fillRect(x + S.shadow[0], y + S.shadow[1], w, h);
+    g.fillStyle = inkA(1); g.fillRect(x, y, w, h);
+  }
   drawSeg('dayword', [DAYWORD[0], ...LY.dayWord, DAYWORD[3]], true);
-  seven('day', String(Math.floor(sec / 86400)).padStart(S.dayDigits, '0'), ...LY.day, 150);
-  seven('time', `${pad(Math.floor(sec % 86400 / 3600))}:${pad(Math.floor(sec % 3600 / 60))}:${pad(sec % 60)}`, ...LY.time, 88);
+  seven('day', String(Math.floor(sec / 86400)).padStart(S.dayDigits, '0'), ...LY.day, 111.75);
+  seven('time', `${pad(Math.floor(sec % 86400 / 3600))}:${pad(Math.floor(sec % 3600 / 60))}:${pad(sec % 60)}`, ...LY.time, 65.56);
   const bpm = S.bpm[0] + (S.bpm[1] - S.bpm[0]) * p;
-  phase = (phase + dt * bpm / 60) % 1;
+  phase += dt * bpm / 60; if (phase >= 1) { phase %= 1; snd.play('beat'); }
   drawSeg('heart', [HEART[0], ...LY.heart, HEART[3]], phase < S.beatOn);
-  seven('bpm', String(Math.round(bpm)).padStart(S.bpmDigits, '_'), ...LY.bpm, 56);
+  seven('bpm', String(Math.round(bpm)).padStart(S.bpmDigits, '_'), ...LY.bpm, 41.72);
   g.setTransform(1, 0, 0, 1, 0, 0);
   if (st.grid) drawGrid();
 

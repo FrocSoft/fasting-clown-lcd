@@ -158,7 +158,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String version() {
-            return "1.4";
+            return "1.7";
         }
 
         private void open(Intent i) {
